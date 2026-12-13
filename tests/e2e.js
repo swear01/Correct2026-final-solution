@@ -167,8 +167,19 @@ async function photoPng(b) { // a plain "page" image to upload
   await p.waitForFunction(() => document.body.textContent.includes("設定檔格式錯誤"), null, { timeout: 5000 });
   check("invalid JSON keeps existing key", await p.evaluate(() => localStorage.getItem("eai_key_anthropic")) === "keep-me");
 
-  // import valid exported JSON (confirm overwrite since keep-me is stored) and verify all fields restored
+  // dismiss overwrite confirm keeps existing keys and settings untouched
   if (exported) {
+    p.once("dialog", d => d.dismiss());
+    await p.setInputFiles("#settingsFile", { name: "exam-ai-settings.json", mimeType: "application/json", buffer: Buffer.from(exported.json) });
+    await p.waitForFunction(() => document.body.textContent.includes("已取消匯入"), null, { timeout: 5000 });
+    const kept = await p.evaluate(() => ({
+      ant: localStorage.getItem("eai_key_anthropic"),
+      notes: $("#notes").value,
+      cfgOpenaiOn: JSON.parse(localStorage.getItem("eai_cfg")).openai.on,
+    }));
+    check("declining overwrite keeps existing keys and settings", kept.ant === "keep-me" && kept.notes === "before-import" && kept.cfgOpenaiOn === false, JSON.stringify(kept));
+
+    // import valid exported JSON (confirm overwrite) and verify all fields restored
     p.once("dialog", d => d.accept());
     await p.setInputFiles("#settingsFile", { name: "exam-ai-settings.json", mimeType: "application/json", buffer: Buffer.from(exported.json) });
     await p.waitForFunction(() => document.querySelector("#notes") && document.querySelector("#notes").value === "G_N row order note", null, { timeout: 5000 });
@@ -196,7 +207,8 @@ async function photoPng(b) { // a plain "page" image to upload
   await gemCard.locator("[data-key]").fill("AQ.vertex-test-key");
   await gemCard.locator("[data-test]").click();
   await p.waitForFunction(() => [...document.querySelectorAll("#provBox .prov [data-out]")].some(e => e.textContent.includes("✅")), null, { timeout: 10000 });
-  check("Gemini AQ. key calls aiplatform.googleapis.com", vertexReqs.length === 1 && vertexReqs[0].url.startsWith("https://aiplatform.googleapis.com/v1/publishers/google/models/") && vertexReqs[0].url.includes(":streamGenerateContent?alt=sse") && !vertexReqs[0].url.includes("generativelanguage.googleapis.com") && vertexReqs[0].key === "AQ.vertex-test-key", JSON.stringify(vertexReqs));
+  const vertexModel = vertexReqs.length === 1 ? (vertexReqs[0].url.match(/\/models\/([^:?]+)/) || [])[1] : "";
+  check("Gemini AQ. key calls aiplatform.googleapis.com", vertexReqs.length === 1 && vertexReqs[0].url.startsWith("https://aiplatform.googleapis.com/v1/publishers/google/models/") && vertexModel === parsedExport.cfg.gemini.model && vertexReqs[0].url.includes(":streamGenerateContent?alt=sse") && !vertexReqs[0].url.includes("generativelanguage.googleapis.com") && vertexReqs[0].key === "AQ.vertex-test-key", JSON.stringify(vertexReqs));
   check("no page errors after settings & vertex tests", errs.length === 0, errs.join("\n"));
 
   // 4) computer viewer renders the same check card (state mocked)

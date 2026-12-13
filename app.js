@@ -182,9 +182,10 @@ function importSettings(text) {
     toast("❌ 設定檔格式錯誤");
     return false;
   }
-  const hasExistingKey = keys.all().some(p => keys.get(p));
-  if (hasExistingKey && d.keys && typeof d.keys === "object" && !Array.isArray(d.keys) &&
-      !confirm("匯入會覆蓋這台裝置目前的 keys 與設定，確定要繼續？")) {
+  const hasExisting = keys.all().some(p => keys.get(p))
+    || ["sid", "notes", "tStart", "tEnd", "sysPrompt", "cfg", "split"].some(k => localStorage.getItem("eai_" + k) !== null);
+  if (hasExisting && !confirm("匯入會覆蓋這台裝置目前的 keys 與設定，確定要繼續？")) {
+    toast("已取消匯入");
     return false;
   }
   if (!SHARED_ORIGIN && typeof d.rememberKeys === "boolean") {

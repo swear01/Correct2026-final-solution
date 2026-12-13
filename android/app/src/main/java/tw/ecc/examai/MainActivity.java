@@ -55,6 +55,16 @@ public class MainActivity extends Activity {
                 if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) req.grant(req.getResources());
                 else { pendingPerm = req; requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAM_PERM); }
             }
+            @Override public boolean onJsConfirm(WebView v, String url, String msg, android.webkit.JsResult res) {
+                if (isFinishing() || isDestroyed()) { res.cancel(); return true; }
+                new android.app.AlertDialog.Builder(MainActivity.this)
+                    .setMessage(msg)
+                    .setPositiveButton("確定", (d, w) -> res.confirm())
+                    .setNegativeButton("取消", (d, w) -> res.cancel())
+                    .setOnCancelListener(d -> res.cancel())
+                    .show();
+                return true;
+            }
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (pending != null) pending.onReceiveValue(null);
                 pending = cb; pendingParams = p;
