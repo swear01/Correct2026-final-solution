@@ -100,7 +100,6 @@ async function photoPng(b) { // a plain "page" image to upload
   check("question paper: Q77 flagged as providers differ", rows.some(r => r.startsWith("differ|77")), rows.join("\n"));
   check("question paper: 0.5734 = 0.57340 counts as agree", rows.some(r => r.startsWith("agree|89")), rows.join("\n"));
   check("529 overloaded was retried automatically", log.filter(l => l.p === "anthropic").length >= 2);
-  check("fast mode is off by default", log.filter(l => l.p === "anthropic").every(l => l.speed === null));
   check("page is split into 2 tiles", JSON.stringify(log.find(l => l.p === "anthropic").types) === '["image","image","text"]', JSON.stringify(log[0]));
 
   // 2) my answer sheet → transcription by one provider → check card
@@ -212,13 +211,13 @@ async function photoPng(b) { // a plain "page" image to upload
     await p6.evaluate(() => {
       localStorage.setItem("eai_key_anthropic", "sk-ant-exp"); localStorage.setItem("eai_key_opencode", "oc-exp");
       localStorage.setItem("eai_cfg", JSON.stringify({ gemini: { on: true, model: "gemini-4-hydrogen", endpoint: "vertex" } }));
-      localStorage.setItem("eai_sid", JSON.stringify("B12901234")); localStorage.setItem("eai_notes", JSON.stringify("記號依講義"));
+      localStorage.setItem("eai_sid", JSON.stringify("B12901234"));
     });
     await p6.reload(); await p6.click("header [data-tab=settings]");
     const grab = async btn => { const [d] = await Promise.all([p6.waitForEvent("download"), p6.click(btn)]); return { name: d.suggestedFilename(), json: JSON.parse(fs.readFileSync(await d.path(), "utf8")) }; };
     const plain = await grab("#btnExport"), withK = await grab("#btnExportKeys");
     check("export without keys has no key", !("keys" in plain.json) && !/sk-ant-exp|oc-exp/.test(JSON.stringify(plain.json)), JSON.stringify(plain.json).slice(0, 300));
-    check("export keeps settings", plain.json.cfg.gemini.model === "gemini-4-hydrogen" && plain.json.sid === "B12901234" && plain.json.notes === "記號依講義");
+    check("export keeps settings", plain.json.cfg.gemini.model === "gemini-4-hydrogen" && plain.json.sid === "B12901234");
     check("export with keys has the keys", withK.json.keys.anthropic === "sk-ant-exp" && withK.json.keys.opencode === "oc-exp" && withK.name.includes("with-keys"), JSON.stringify(withK.json.keys));
     await c6.close();
 
@@ -229,10 +228,10 @@ async function photoPng(b) { // a plain "page" image to upload
     await p7.evaluate(() => localStorage.setItem("eai_key_openai", "sk-keep"));
     await p7.reload(); await p7.click("header [data-tab=settings]");
     await Promise.all([p7.waitForEvent("load"), p7.setInputFiles("#importPick", { name: "s.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(withK.json)) })]);
-    const st = await p7.evaluate(() => ({ a: keys.get("anthropic"), o: keys.get("opencode"), keep: keys.get("openai"), g: cfg.gemini, sid: document.querySelector("#sid").value, notes: document.querySelector("#notes").value, tab: !document.querySelector("#tab-settings").classList.contains("hidden") }));
+    const st = await p7.evaluate(() => ({ a: keys.get("anthropic"), o: keys.get("opencode"), keep: keys.get("openai"), g: cfg.gemini, sid: document.querySelector("#sid").value, tab: !document.querySelector("#tab-settings").classList.contains("hidden") }));
     check("import reads keys from the file", st.a === "sk-ant-exp" && st.o === "oc-exp" && /2 把 key/.test(msgs.join()), JSON.stringify(st) + msgs.join());
     check("import keeps keys the file doesn't have", st.keep === "sk-keep");
-    check("import restores settings", st.g.model === "gemini-4-hydrogen" && st.g.endpoint === "vertex" && st.g.on && st.sid === "B12901234" && st.notes === "記號依講義" && st.tab, JSON.stringify(st));
+    check("import restores settings", st.g.model === "gemini-4-hydrogen" && st.g.endpoint === "vertex" && st.g.on && st.sid === "B12901234" && st.tab, JSON.stringify(st));
     await p7.fill("#importText", "{nope"); await p7.click("#btnImportText");
     check("bad pasted settings rejected", /JSON/.test(await p7.innerText("body")));
     check("no page errors (settings)", e6.length === 0, e6.join("\n"));

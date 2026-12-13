@@ -32,7 +32,25 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         web = new WebView(this);
-        setContentView(web);
+        // Android 15 draws apps edge to edge: keep the page out from under the status bar,
+        // the navigation bar and the keyboard.
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.setBackgroundColor(0xFF0B0D11);
+        root.addView(web);
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            int l, t, r, btm;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets i = in.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                l = i.left; t = i.top; r = i.right; btm = i.bottom;
+            } else {
+                l = in.getSystemWindowInsetLeft(); t = in.getSystemWindowInsetTop();
+                r = in.getSystemWindowInsetRight(); btm = in.getSystemWindowInsetBottom();
+            }
+            v.setPadding(l, t, r, btm);
+            return in;
+        });
+        setContentView(root);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);

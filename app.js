@@ -10,13 +10,13 @@ const $ = s => document.querySelector(s);
 const PROVIDERS = {
   anthropic: { name: "Claude",   keyHint: "sk-ant-…" },
   openai:    { name: "GPT",      keyHint: "sk-…" },
-  gemini:    { name: "Gemini",   keyHint: "AIza…（AI Studio）或 Vertex key" },
+  gemini:    { name: "Gemini",   keyHint: "AIza… 或 Vertex key" },
   deepseek:  { name: "DeepSeek", keyHint: "sk-…" },
   // DeepSeek through OpenCode's relay (opencode.ai console key, not an official DeepSeek key).
   opencode:  { name: "DeepSeek (OpenCode)", keyHint: "OpenCode key" },
 };
 const DEFAULT_CFG = {
-  anthropic: { on: true,  model: "claude-opus-5-5", effort: "medium", fast: false, code: true },
+  anthropic: { on: true,  model: "claude-opus-5-5", effort: "medium", code: true },
   openai:    { on: false, model: "gpt-6.1-terra",   effort: "medium" },
   gemini:    { on: false, model: "gemini-4-neon", endpoint: "auto" },
   deepseek:  { on: false, model: "deepseek-flash" },
@@ -37,7 +37,7 @@ const DEFAULT_SYS = `你是台大「錯誤更正碼」課程的頂尖助教，�
 4. 畫圖題（Tanner graph、trellis、電路、樹）把圖改成文字：列出所有邊（如「子0-甲0, 子1-甲1」）、節點值、邊上的機率。
 5. 一頁照片可能被切成「上半、下半」兩張圖，中間有重疊；同一題只回答一次，不要重複。
 6. 證明題給可以直接抄的精簡完整證明（每步一個等號或不等號，附極短中文理由），可以多行。
-7. 不確定講義的記號時，用最標準的慣例作答，信心標「中」或「低」，並在答案下一行寫「註：…」說明採用的慣例。若有課程筆記，以筆記為準。
+7. 不確定講義的記號時，用最標準的慣例作答，信心標「中」或「低」，並在答案下一行寫「註：…」說明採用的慣例。
 8. 照片可能是考場匆忙拍的：歪斜、旋轉、有陰影、反光、被手指擋住、印刷偏淡，紙上也可能有學生的手寫筆跡。以印刷的題目為準，忽略手寫。照片看不清楚就照最合理的判讀作答，信心標「低」。題目只拍到一半就跳過並寫「註：題目不完整」。
 9. 繁體中文。`;
 
@@ -125,14 +125,13 @@ function renderProviders() {
         <div style="flex:3"><label>API key</label><input type="password" data-key placeholder="${P.keyHint}" autocomplete="off" class="mono"></div>
         <div style="flex:2"><label>模型 ID</label><input data-k="model" class="mono"></div>
       </div>
-      ${"effort" in c ? `<label>思考深度（越低越快）</label><select data-k="effort">
+      ${"effort" in c ? `<label>思考深度</label><select data-k="effort">
         ${["low", "medium", "high", "xhigh", "max"].map(e => `<option ${e === c.effort ? "selected" : ""}>${e}</option>`).join("")}</select>` : ""}
       ${p === "gemini" ? `<label>端點</label><select data-k="endpoint">
-        ${[["auto", "自動（AIza… 開頭走 AI Studio，其他走 Vertex）"], ["studio", "AI Studio（generativelanguage）"], ["vertex", "Vertex AI express（aiplatform）"]]
+        ${[["auto", "自動"], ["studio", "AI Studio"], ["vertex", "Vertex AI"]]
           .map(([v, t]) => `<option value="${v}" ${v === c.endpoint ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
       ${p === "anthropic" ? `
-        <label><input type="checkbox" data-k="fast" ${c.fast ? "checked" : ""}>Fast mode（輸出快約 2.5 倍，但價格 2 倍，預設關）</label>
-        <label><input type="checkbox" data-k="code" ${c.code ? "checked" : ""}>用 Python 驗算數值題（更準，每組多幾秒）</label>` : ""}
+        <label><input type="checkbox" data-k="code" ${c.code ? "checked" : ""}>用 Python 驗算</label>` : ""}
       <div class="row" style="margin-top:6px"><button data-test>測試連線</button><span class="muted" data-out style="flex:2"></span></div>`;
     d.querySelector('[data-k="model"]').value = c.model;
     const keyIn = d.querySelector("[data-key]"); keyIn.value = keys.get(p);
@@ -162,7 +161,7 @@ function initSettings() {
     for (const p of keys.all()) keys.set(p, vals[p]);
   };
   $("#btnForget").onclick = () => { if (confirm("清除這台裝置的所有 keys 與 token？")) { keys.forgetAll(); renderProviders(); } };
-  for (const id of ["tStart", "tEnd", "notes", "sid"]) {
+  for (const id of ["sid"]) {
     const el = $("#" + id); const v = store.get(id, null); if (v !== null) el.value = v;
     el.addEventListener("input", () => store.set(id, el.value));
   }
@@ -173,22 +172,22 @@ function initSettings() {
 }
 
 // ======================= import / export settings =======================
-const SETTINGS_FIELDS = ["tStart", "tEnd", "notes", "sid"];
+const SETTINGS_FIELDS = ["sid"];
 function exportSettings(withKeys) {
-  if (withKeys && !confirm("匯出的檔案會含有明文 API key，拿到檔案的人都能用你的額度。確定要匯出？")) return;
+  if (withKeys && !confirm("檔案會含明文 key，確定匯出？")) return;
   const out = { app: "examai-settings", version: 1, cfg, split: useSplit(), sysPrompt: $("#sysPrompt").value };
   for (const id of SETTINGS_FIELDS) out[id] = $("#" + id).value;
   if (withKeys) { out.keys = {}; for (const p of keys.all()) if (keys.get(p)) out.keys[p] = keys.get(p); }
   const json = JSON.stringify(out, null, 2);
-  if (IS_APP) { copy(json); toast(withKeys ? "已複製設定（含 key）到剪貼簿" : "已複製設定到剪貼簿"); return; }
+  if (IS_APP) { copy(json); toast(withKeys ? "已複製（含 key）" : "已複製"); return; }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
   a.download = withKeys ? "examai-settings-with-keys.json" : "examai-settings.json";
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 function importSettings(text) {
-  let s; try { s = JSON.parse(text); } catch { return toast("❌ 不是有效的設定（JSON 格式錯誤）"); }
-  if (!s || s.app !== "examai-settings") return toast("❌ 這不是本 App 匯出的設定");
+  let s; try { s = JSON.parse(text); } catch { return toast("❌ 格式錯誤（JSON）"); }
+  if (!s || s.app !== "examai-settings") return toast("❌ 不是本 App 的設定");
   if (s.cfg && typeof s.cfg === "object") {
     for (const p in DEFAULT_CFG) if (s.cfg[p] && typeof s.cfg[p] === "object") cfg[p] = { ...DEFAULT_CFG[p], ...cfg[p], ...s.cfg[p] };
     saveCfg();
@@ -199,7 +198,7 @@ function importSettings(text) {
   let nKeys = 0;
   if (s.keys && typeof s.keys === "object") for (const p of keys.all()) if (typeof s.keys[p] === "string" && s.keys[p].trim()) { keys.set(p, s.keys[p].trim()); nKeys++; }
   sessionStorage.setItem("eai_afterImport", "1");               // reopen on the settings tab
-  alert(nKeys ? `已匯入設定和 ${nKeys} 把 key。` : "已匯入設定（檔案裡沒有 key，保留這台裝置原本的 key）。");
+  alert(nKeys ? `已匯入（${nKeys} 把 key）` : "已匯入");
   location.reload();
 }
 $("#btnExport").onclick = () => exportSettings(false);
@@ -245,7 +244,7 @@ async function startCamera() {
     $("#camMsg").classList.add("hidden"); $("#shutter").classList.remove("hidden");
   } catch (e) {
     stream = null;
-    $("#camMsg").innerHTML = `<div>無法開啟相機（${e.name}）。<br>可以改用「從相簿」，或確認瀏覽器相機權限。<br><br><button id="btnStartCam" class="pri">再試一次</button></div>`;
+    $("#camMsg").innerHTML = `<div>無法開啟相機（${e.name}）<br><br><button id="btnStartCam" class="pri">再試一次</button></div>`;
     $("#btnStartCam").onclick = startCamera;
   }
 }
@@ -357,7 +356,7 @@ async function httpErr(resp) {
   // "limit: 0"), or a daily quota that is used up.
   if (resp.status === 429 && /limit:\s*0\b|PerDay|insufficient_quota|exceeded your current quota/i.test(t)) {
     e.fatal = true;
-    if (/limit:\s*0\b/.test(t) && /free_tier/i.test(t)) e.message = `HTTP 429：這個模型在你的方案沒有額度（limit 0）。免費層的 key 請把模型改成 gemini-4-hydrogen、幫 key 的專案綁定 billing，或改用 Vertex API key。原始訊息：${m}`;
+    if (/limit:\s*0\b/.test(t) && /free_tier/i.test(t)) e.message = `HTTP 429：免費層不能用這個模型，改用 gemini-4-hydrogen 或 Vertex key（${m}）`;
   }
   return e;
 }
@@ -378,15 +377,11 @@ const PROVIDER_RUN = {
       system: o.system, messages: [{ role: "user", content }],
       fallbacks: "default",
     };
-    if (o.cfg.fast) body.speed = "fast";
     if (o.cfg.code) body.tools = [{ type: "code_execution_20260521", name: "code_execution" }];
     let container = null;
     for (let round = 0; round < 6; round++) {
       if (container) body.container = container;
-      let resp = await anthropicFetch(body, o.signal);
-      if (!resp.ok && body.speed && [400, 429, 529].includes(resp.status)) {
-        delete body.speed; o.onThink("\n[fast mode 不可用，改一般速度]"); resp = await anthropicFetch(body, o.signal);
-      }
+      const resp = await anthropicFetch(body, o.signal);
       if (!resp.ok) throw await httpErr(resp);
       const msg = { content: [], stop_reason: null }; const partial = {};
       for await (const ev of sse(resp)) {
@@ -475,7 +470,7 @@ async function openaiCompat(o, url, p) {
   } catch (e) {
     // a CORS block looks like a dropped connection; don't burn the retries on it
     if (p === "opencode" && !IS_APP && e.name === "TypeError") {
-      const x = new Error("OpenCode 不允許瀏覽器網頁直接呼叫（CORS），請改用 Android App"); x.fatal = true; throw x;
+      const x = new Error("OpenCode 只能在 App 裡用（網頁版被 CORS 擋）"); x.fatal = true; throw x;
     }
     throw e;
   }
@@ -499,8 +494,6 @@ function userText(scope) {
   const p = computeParams($("#sid").value);
   let t = p ? `學生個人參數（已確認，直接使用）：N = ${p.N}；a1…a9 = ${p.a}；b1…b9 = ${p.b}；c1…c9 = ${p.c}（α、ᾱ ∈ F4）；d1…d9 = ${p.d}\n\n`
             : "（學生沒有提供學號）\n\n";
-  const notes = $("#notes").value.trim();
-  if (notes) t += `課程筆記（以此為準）：\n${notes}\n\n`;
   return t + scope;
 }
 function enabledProviders() { return Object.keys(PROVIDERS).filter(p => cfg[p].on && keys.get(p)); }
@@ -609,7 +602,6 @@ function dirty(g) { pending.add(g); }
 setInterval(() => {
   if (pending.size) { for (const g of pending) renderGroup(g); pending.clear(); saveGroups(); updateCount(); markPublish(); }
   publish();
-  tick();
 }, 250);
 setInterval(() => groups.forEach(g => g.runs.some(r => r.status === "run") && dirty(g)), 1000);
 
@@ -752,18 +744,11 @@ function renderServerInfo() {
   $("#pcDot").textContent = seen ? "💻✓" : "";
 }
 
-// ======================= timer / misc =======================
-function tick() {
-  const now = new Date();
-  const at = hm => { const [h, m] = (hm || "0:0").split(":").map(Number); const d = new Date(now); d.setHours(h, m, 0, 0); return d; };
-  const s = at($("#tStart").value), e = at($("#tEnd").value);
-  const fmt = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
-  $("#timer").textContent = now < s && s - now < 3 * 3600e3 ? "AI 開放 " + fmt(s - now) : now >= s && now < e ? "剩 " + fmt(e - now) : "";
-}
+// ======================= misc =======================
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } });
 
 (async function init() {
-  initSettings(); renderParams(); tick();
+  initSettings(); renderParams();
   try { photos = (await idb.all()).sort((a, b) => a.id.localeCompare(b.id)); } catch {}
   renderThumbs(); renderAnswers();
   if (IS_APP) { renderServerInfo(); setInterval(renderServerInfo, 2000); }
