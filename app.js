@@ -59,6 +59,8 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem("eai_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("eai_" + k, JSON.stringify(v)); } catch {} },
 };
+const TEXT_SETTINGS = ["tStart", "tEnd", "notes", "sid"];
+const STORED_SETTING_KEYS = [...TEXT_SETTINGS, "sysPrompt", "cfg", "split", "rememberKeys"];
 const IS_APP = !!(window.AndroidBridge && window.AndroidBridge.publish);
 const SHARED_ORIGIN = /\.github\.io$/.test(location.hostname);
 // secrets: localStorage when "remember" is on, otherwise sessionStorage only
@@ -183,7 +185,7 @@ function importSettings(text) {
     return false;
   }
   const hasExisting = keys.all().some(p => keys.get(p))
-    || ["sid", "notes", "tStart", "tEnd", "sysPrompt", "cfg", "split"].some(k => localStorage.getItem("eai_" + k) !== null);
+    || STORED_SETTING_KEYS.some(k => localStorage.getItem("eai_" + k) !== null);
   if (hasExisting && !confirm("匯入會覆蓋這台裝置目前的 keys 與設定，確定要繼續？")) {
     toast("已取消匯入");
     return false;
@@ -220,7 +222,7 @@ function importSettings(text) {
     }
   }
   if (typeof d.split === "boolean") { store.set("split", d.split); $("#splitOn").checked = d.split; }
-  for (const id of ["tStart", "tEnd", "notes", "sid", "sysPrompt"]) {
+  for (const id of [...TEXT_SETTINGS, "sysPrompt"]) {
     if (typeof d[id] === "string") { store.set(id, d[id]); $("#" + id).value = d[id]; }
   }
   renderProviders(); renderParams(); tick(); markPublish();
@@ -247,7 +249,7 @@ function initSettings() {
     try { importSettings(await f.text()); }
     catch (err) { toast("❌ 匯入失敗：" + (err && err.message || "讀取失敗")); }
   };
-  for (const id of ["tStart", "tEnd", "notes", "sid"]) {
+  for (const id of TEXT_SETTINGS) {
     const el = $("#" + id); const v = store.get(id, null); if (v !== null) el.value = v;
     el.addEventListener("input", () => store.set(id, el.value));
   }

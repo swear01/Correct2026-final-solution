@@ -208,7 +208,8 @@ async function photoPng(b) { // a plain "page" image to upload
   await gemCard.locator("[data-test]").click();
   await p.waitForFunction(() => [...document.querySelectorAll("#provBox .prov [data-out]")].some(e => e.textContent.includes("✅")), null, { timeout: 10000 });
   const vertexModel = vertexReqs.length === 1 ? (vertexReqs[0].url.match(/\/models\/([^:?]+)/) || [])[1] : "";
-  check("Gemini AQ. key calls aiplatform.googleapis.com", vertexReqs.length === 1 && vertexReqs[0].url.startsWith("https://aiplatform.googleapis.com/v1/publishers/google/models/") && vertexModel === parsedExport.cfg.gemini.model && vertexReqs[0].url.includes(":streamGenerateContent?alt=sse") && !vertexReqs[0].url.includes("generativelanguage.googleapis.com") && vertexReqs[0].key === "AQ.vertex-test-key", JSON.stringify(vertexReqs));
+  const expectedModel = parsedExport.cfg && parsedExport.cfg.gemini ? parsedExport.cfg.gemini.model : undefined;
+  check("Gemini AQ. key calls aiplatform.googleapis.com", vertexReqs.length === 1 && vertexReqs[0].url.startsWith("https://aiplatform.googleapis.com/v1/publishers/google/models/") && !!expectedModel && vertexModel === expectedModel && vertexReqs[0].url.includes(":streamGenerateContent?alt=sse") && !vertexReqs[0].url.includes("generativelanguage.googleapis.com") && vertexReqs[0].key === "AQ.vertex-test-key", JSON.stringify(vertexReqs));
   check("no page errors after settings & vertex tests", errs.length === 0, errs.join("\n"));
 
   // 4) computer viewer renders the same check card (state mocked)

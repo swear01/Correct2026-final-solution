@@ -57,12 +57,22 @@ public class MainActivity extends Activity {
             }
             @Override public boolean onJsConfirm(WebView v, String url, String msg, android.webkit.JsResult res) {
                 if (isFinishing() || isDestroyed()) { res.cancel(); return true; }
-                new android.app.AlertDialog.Builder(MainActivity.this)
-                    .setMessage(msg)
-                    .setPositiveButton("確定", (d, w) -> res.confirm())
-                    .setNegativeButton("取消", (d, w) -> res.cancel())
-                    .setOnCancelListener(d -> res.cancel())
-                    .show();
+                final boolean[] handled = {false};
+                try {
+                    new android.app.AlertDialog.Builder(MainActivity.this)
+                        .setMessage(msg)
+                        .setPositiveButton("確定", (d, w) -> { if (!handled[0]) { handled[0] = true; res.confirm(); } })
+                        .setNegativeButton("取消", (d, w) -> { if (!handled[0]) { handled[0] = true; res.cancel(); } })
+                        .setOnDismissListener(d -> { if (!handled[0]) { handled[0] = true; res.cancel(); } })
+                        .show();
+                } catch (Exception e) {
+                    if (!handled[0]) { handled[0] = true; res.cancel(); }
+                }
+                return true;
+            }
+            @Override public boolean onJsAlert(WebView v, String url, String msg, android.webkit.JsResult res) {
+                if (!isFinishing() && !isDestroyed()) Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show();
+                res.confirm();
                 return true;
             }
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
