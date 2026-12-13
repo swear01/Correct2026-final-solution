@@ -1,5 +1,5 @@
-# On every push to main: deploy the web app to GitHub Pages, then build a signed APK
-# and publish it as a GitHub Release (Obtainium watches the Releases page).
+# On every push to main: run the tests; if they pass, deploy the web app to GitHub Pages
+# and build a signed APK published as a GitHub Release (Obtainium watches the Releases page).
 name: Deploy & Release
 
 on:
@@ -17,7 +17,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7   # v6.0.3+ handles SHA-256 repositories like this one
+      - name: Syntax check
+        run: for f in app.js render.js viewer.js sw.js tests/e2e.js; do node --check "$f"; done
+      - name: Phone server test (real LocalServer.java on a plain JVM)
+        run: |
+          javac --release 17 -d "$RUNNER_TEMP/jt" $(find tests/java -name '*.java') android/app/src/main/java/tw/ecc/examai/LocalServer.java
+          java -cp "$RUNNER_TEMP/jt" ServerTest .
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - name: End-to-end test (mocked AI APIs)
+        run: node tests/e2e.js
+      - name: APK compiles (throwaway key)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          keytool -genkeypair -keystore "$RUNNER_TEMP/t.keystore" -storepass testtest -keypass testtest -alias examai \
+            -keyalg RSA -keysize 2048 -validity 1 -dname CN=test > /dev/null
+          KS="$RUNNER_TEMP/t.keystore" KS_PASS=testtest ./android/build-apk.sh
+          ls -l ExamAI.apk
+
   pages:
+    needs: test
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -34,6 +59,7 @@ jobs:
         uses: actions/deploy-pages@v5
 
   apk:
+    needs: test
     runs-on: ubuntu-latest
     env:
       KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}

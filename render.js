@@ -21,6 +21,39 @@ const ER = (() => {
 
   const norm = s => s.replace(/\*\*/g, "").replace(/[\s$]/g, "").replace(/[，、；;]/g, ",").replace(/（/g, "(").replace(/）/g, ")").replace(/×/g, "*").toLowerCase();
 
+  // Answer equality that tolerates formatting: 0.5 = 1/2 = .50, spaces, full-width
+  // punctuation, ε/e, minus signs.
+  function num(s) {
+    if (!/^[-+]?[\d.]+(\/[\d.]+)?$/.test(s)) return NaN;
+    const [a, b] = s.split("/"); return b === undefined ? +a : +a / +b;
+  }
+  function same(a, b) {
+    const x = norm(a).replace(/[−–]/g, "-").replace(/ε/g, "e"), y = norm(b).replace(/[−–]/g, "-").replace(/ε/g, "e");
+    if (x === y) return true;
+    const p = num(x), q = num(y);
+    if (!isNaN(p) && !isNaN(q)) {
+      if (Math.abs(p - q) < 1e-9) return true;
+      // student (a) wrote a rounded decimal: round the AI value (b) to the same digits,
+      // but a student value like 0.5 for 0.4985 (too few digits) is not accepted
+      const dx = x.includes("/") ? 0 : (x.split(".")[1] || "").length, dy = y.includes("/") ? 99 : (y.split(".")[1] || "").length;
+      return dx >= Math.min(dy, 3) && dx > 0 && q.toFixed(dx) === p.toFixed(dx);
+    }
+    return false;
+  }
+  const BLANK = /^(（?空白）?|沒寫|未作答|-|—|無)?$/;
+
+  // g.check: [{ q, stu, ai, alts, verdict: bad|blank|unsure|noai|ok }]
+  function checkHTML(g) {
+    const order = { bad: 0, unsure: 1, blank: 2, noai: 3, ok: 4 };
+    const icon = { bad: "❌", unsure: "⚠️", blank: "⬜", noai: "…", ok: "✓" };
+    const rows = [...g.check].sort((a, b) => order[a.verdict] - order[b.verdict] || a.q - b.q);
+    const n = v => g.check.filter(c => c.verdict === v).length;
+    const sum = `<div class="chksum">❌ ${n("bad")} 題可能錯・⚠️ ${n("unsure")} 題 AI 意見分歧・⬜ ${n("blank")} 題沒寫・✓ ${n("ok")} 題一致${n("noai") ? `・… ${n("noai")} 題還沒有 AI 答案（先拍題目卷）` : ""}</div>`;
+    return sum + (n("bad") + n("unsure") ? `<button data-a="judge" class="pri" style="margin:4px 0 8px">🤖 請 AI 重解 ❌⚠️ 這 ${n("bad") + n("unsure")} 題，判斷誰對</button>` : "") +
+      `<table class="cmp chk"><tr><th>#</th><th></th><th>我寫的</th><th>AI 答案</th></tr>` +
+      rows.map(c => `<tr class="${c.verdict}"><td class="q">${c.q}</td><td class="v">${icon[c.verdict]}</td><td>${esc(c.stu || "")}</td><td>${esc(c.ai || "")}${c.alts ? `<div class="conf">其他 AI：${esc(c.alts)}</div>` : ""}</td></tr>`).join("") + `</table>`;
+  }
+
   // g: { title, thumb?, runs: [{ name, status, text, think, err, note, secs }] }
   function groupHTML(g, openRaw = []) {
     const parsed = g.runs.map(r => parseAnswers(r.text));
@@ -29,8 +62,8 @@ const ER = (() => {
     let rows = "";
     for (const q of qs) {
       const cells = parsed.map(m => m.get(q));
-      const vals = cells.filter(Boolean).map(c => norm(c.ans));
-      const agree = vals.length > 1 && vals.every(v => v === vals[0]);
+      const vals = cells.filter(Boolean).map(c => c.ans);
+      const agree = vals.length > 1 && vals.every(v => same(v, vals[0]));
       const cls = !multi ? "" : agree && vals.length === g.runs.length ? "agree" : vals.length > 1 && !agree ? "differ" : "";
       rows += `<tr class="${cls}"><td class="q">${q}</td>` + cells.map(c => c
         ? `<td>${esc(c.ans)}${c.conf ? ` <span class="conf">${esc(c.conf)}</span>` : ""}${c.note ? `<div class="conf">${esc(c.note)}</div>` : ""}</td>`
@@ -48,9 +81,9 @@ const ER = (() => {
         <div style="flex:3"><h2>${esc(g.title)}</h2><div>${status}</div></div>
         <button data-a="copy" style="flex:none" title="複製">📋</button><button data-a="retry" style="flex:none" title="重送">🔁</button>
       </div>${notes}${errs}${thinking}
-      ${qs.length ? `<table class="cmp"><tr><th>#</th>${multi ? g.runs.map(r => `<th>${esc(r.name)}</th>`).join("") : "<th>答案</th>"}</tr>${rows}</table>` : ""}
+      ${g.check ? checkHTML(g) : qs.length ? `<table class="cmp"><tr><th>#</th>${multi ? g.runs.map(r => `<th>${esc(r.name)}</th>`).join("") : "<th>答案</th>"}</tr>${rows}</table>` : ""}
       ${g.runs.map((r, i) => `<details data-p="${i}" ${openRaw.includes(String(i)) ? "open" : ""}><summary>${esc(r.name)} 原文</summary><div class="raw">${esc(r.text || r.think)}</div></details>`).join("")}`;
   }
 
-  return { esc, parseAnswers, norm, groupHTML };
+  return { esc, parseAnswers, norm, same, BLANK, groupHTML };
 })();

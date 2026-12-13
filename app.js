@@ -37,6 +37,22 @@ const DEFAULT_SYS = `你是台大「錯誤更正碼」課程的頂尖助教，�
 8. 照片可能是考場匆忙拍的：歪斜、旋轉、有陰影、反光、被手指擋住、印刷偏淡，紙上也可能有學生的手寫筆跡。以印刷的題目為準，忽略手寫。照片看不清楚就照最合理的判讀作答，信心標「低」。題目只拍到一半就跳過並寫「註：題目不完整」。
 9. 繁體中文。`;
 
+// Transcribing the student's own handwritten answers (the first two hours are AI-free, so by
+// 11:30 the answer sheet is already half filled in; there's no time to copy everything, so the
+// AI's job becomes checking what's written and filling the gaps).
+const SHEET_SYS = `你是精準的手寫辨識員。照片是學生已經寫了一部分的考卷 / 答案卷。逐題抄出「學生手寫的答案」，不要解題、不要更正、不要評論。
+
+輸出格式（嚴格遵守，程式會自動解析並和 AI 答案比對）：
+### <題號>
+答案：<學生寫的內容，原樣照抄>
+
+規則：
+1. 照片中看得到題號的每一題都要列出，依題號順序。學生沒寫的題目寫「答案：（空白）」。
+2. 原樣照抄：學生寫 14/27 就寫 14/27，寫錯也照抄。數學符號用一般文字（ε、α、γ^5、x_1）。
+3. 字跡看不清楚就寫最可能的讀法，後面加「(?)」。
+4. 印刷的題目文字、題目卷上的計算草稿不是答案，不要抄。被劃掉的字不要抄。
+5. 一頁可能被切成上下兩張圖，中間有重疊；同一題只列一次。`;
+
 // ======================= storage =======================
 const store = {
   get(k, d) { try { const v = localStorage.getItem("eai_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -138,7 +154,7 @@ function initSettings() {
     store.set("rememberKeys", $("#rememberKeys").checked);
     for (const p of keys.all()) keys.set(p, vals[p]);
   };
-  $("#btnForget").onclick = () => { if (confirm("清除這台裝置的所有 keys 與 token？")) { keys.forgetAll(); renderProviders(); $("#ghToken").value = ""; } };
+  $("#btnForget").onclick = () => { if (confirm("清除這台裝置的所有 keys 與 token？")) { keys.forgetAll(); renderProviders(); } };
   for (const id of ["tStart", "tEnd", "notes", "sid"]) {
     const el = $("#" + id); const v = store.get(id, null); if (v !== null) el.value = v;
     el.addEventListener("input", () => store.set(id, el.value));
@@ -209,14 +225,20 @@ $("#btnPick").onclick = () => $("#filePick").click();
 $("#filePick").onchange = async e => { for (const f of e.target.files) await addPhoto(f, "local"); e.target.value = ""; };
 
 // ======================= photos =======================
-let photos = []; // {id, kind, mime, data(base64), thumb, src:'local'|'remote', uploaded}
+let photos = []; // {id, kind, mime, data(base64), thumb, src:'local'|'remote', sheet}
+let shootMode = "q"; // "q": question paper → AI answers;  "sheet": my written answers → AI checks
+document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => {
+  shootMode = b.dataset.mode;
+  document.querySelectorAll("#modeSeg button").forEach(x => x.classList.toggle("on", x === b));
+  $("#modeHint").classList.toggle("hidden", shootMode !== "sheet");
+});
 async function addPhoto(fileOrBlob, src, id) {
   try {
     let item;
     if (fileOrBlob.type === "application/pdf") item = { kind: "pdf", mime: "application/pdf", data: await blobToB64(fileOrBlob) };
     else item = { kind: "image", mime: "image/jpeg", ...(await shrink(fileOrBlob, 4000)) };
     item.id = id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    item.src = src;
+    item.src = src; item.sheet = shootMode === "sheet";
     photos.push(item); idb.put(item).catch(() => {});
     renderThumbs();
     answerPhoto(item);
@@ -257,7 +279,8 @@ function renderThumbs() {
   const box = $("#thumbs"); box.innerHTML = "";
   photos.forEach((im, i) => {
     const d = document.createElement("div"); d.className = "thumb";
-    d.innerHTML = (im.kind === "pdf" ? `<div class="pdf">PDF</div>` : `<img src="${im.thumb}">`) + `<span>${i + 1}</span><button>✕</button>`;
+    d.innerHTML = (im.kind === "pdf" ? `<div class="pdf">PDF</div>` : `<img src="${im.thumb}">`) + `<span>${im.sheet ? "✍️" : ""}${i + 1}</span><button>✕</button>`;
+    if (im.sheet) d.classList.add("sheet");
     d.querySelector("button").onclick = e => { e.stopPropagation(); if (!confirm("刪除這張照片？")) return; photos = photos.filter(x => x !== im); idb.del(im.id).catch(() => {}); renderThumbs(); };
     if (im.kind === "image") d.onclick = () => preview(im);
     box.appendChild(d);
@@ -417,6 +440,8 @@ function answerPhoto(item) {
   const provs = enabledProviders();
   if (!provs.length) { toast("⚙️ 還沒設定 API key"); return; }
   const n = photos.indexOf(item) + 1;
+  // one provider is enough to read handwriting; the checking itself uses every provider's answers
+  if (item.sheet) return addGroup(`✍️ 核對：第 ${n} 張（我寫的）`, [item.id], "請逐題抄出這張照片上學生手寫的答案。", provs.slice(0, 1), { type: "sheet", sys: SHEET_SYS });
   addGroup(`第 ${n} 張`, [item.id], item.kind === "pdf" ? "請回答這份 PDF 裡的所有題目。" : "請回答這張照片裡的題目。", provs);
 }
 $("#btnAsk").onclick = () => {
@@ -425,8 +450,8 @@ $("#btnAsk").onclick = () => {
   addGroup("追問：" + q.slice(0, 30), photos.map(p => p.id), `附上全部 ${photos.length} 張題目照片。${q}\n（照輸出格式回答）`, provs);
   $("#askText").value = "";
 };
-function addGroup(title, photoIds, scope, provs) {
-  const g = { id: ++seq, title, photoIds, scope, runs: provs.map(p => ({ p })) };
+function addGroup(title, photoIds, scope, provs, extra = {}) {
+  const g = { id: ++seq, title, photoIds, scope, runs: provs.map(p => ({ p })), ...extra };
   groups.push(g); renderAnswers();
   g.runs.forEach(r => start(g, r));
 }
@@ -453,12 +478,12 @@ async function start(g, r) {
       const parts = (await Promise.all(items.map(x => toParts(x, items.length)))).flat();
       r.text = ""; r.think = "";
       await PROVIDER_RUN[r.p]({
-        system: $("#sysPrompt").value, parts, text: userText(g.scope), cfg: cfg[r.p], signal: r.ctrl.signal,
+        system: g.sys || $("#sysPrompt").value, parts, text: userText(g.scope), cfg: cfg[r.p], signal: r.ctrl.signal,
         onText: t => { bump(); r.text += t; dirty(g); }, onThink: t => { bump(); r.think += t; dirty(g); },
       });
       clearInterval(watch);
       if (myRun !== r.runId) return;
-      r.status = "done"; r.note = ""; break;
+      r.status = "done"; r.note = ""; groups.forEach(x => x.type === "sheet" && dirty(x)); break;
     } catch (e) {
       clearInterval(watch);
       if (myRun !== r.runId) return;                               // superseded by a manual retry
@@ -529,11 +554,63 @@ function updateCount() {
   const run = groups.filter(g => g.runs.some(r => r.status === "run")).length;
   $("#ansCount").textContent = groups.length ? (run ? `${run}⏳` : `${groups.length}`) : "";
 }
+// AI answers per question, from every question-paper / follow-up group, all providers.
+// Later groups (retries, re-solves, follow-ups) override earlier ones for the same question.
+function aiAnswers() {
+  const by = new Map();
+  for (const g of groups) {
+    if (g.type === "sheet") continue;
+    const got = new Map();
+    for (const r of g.runs) {
+      if (!r.text) continue;
+      for (const [q, a] of ER.parseAnswers(r.text)) {
+        if (!got.has(q)) got.set(q, []);
+        got.get(q).push({ ans: a.ans, conf: a.conf, p: PROVIDERS[r.p].name });
+      }
+    }
+    for (const [q, list] of got) by.set(q, list);
+  }
+  // Q3–7 are the personal parameters: computed exactly from the student ID, no AI needed
+  const p = computeParams($("#sid").value);
+  if (p) [p.N, p.a, p.b, p.c, p.d].forEach((v, i) => by.set(3 + i, [{ ans: v, conf: "", p: "學號計算" }]));
+  return by;
+}
+function buildCheck(g) {
+  const r = g.runs.find(x => x.text); if (!r) return null;
+  const stu = ER.parseAnswers(r.text), ai = aiAnswers(), out = [];
+  for (const [q, s] of stu) {
+    const list = ai.get(q) || [];
+    const written = !ER.BLANK.test(s.ans.replace(/\s/g, ""));
+    // majority answer among providers (ties: first, i.e. the provider listed first in settings)
+    let best = null, bestN = 0;
+    for (const a of list) { const k = list.filter(b => ER.same(b.ans, a.ans)).length; if (k > bestN) { best = a; bestN = k; } }
+    const alts = list.filter(a => best && !ER.same(a.ans, best.ans)).map(a => `${a.p}: ${a.ans}`).join("；");
+    let verdict;
+    if (!written) verdict = list.length ? "blank" : "noai";
+    else if (!list.length) verdict = "noai";
+    else if (list.some(a => ER.same(s.ans, a.ans))) verdict = ER.same(s.ans, best.ans) && !alts ? "ok" : "unsure";
+    else verdict = alts ? "unsure" : "bad";
+    out.push({ q, stu: written ? s.ans : "（沒寫）", ai: best ? best.ans + (best.conf ? `（信心${best.conf}）` : "") : "", alts, verdict });
+  }
+  return out;
+}
+// Re-solve only the questions where the student and the AI disagree, with every question photo.
+function judge(g) {
+  const provs = enabledProviders(); if (!provs.length) return toast("⚙️ 還沒設定 API key");
+  const rows = (buildCheck(g) || []).filter(c => c.verdict === "bad" || c.verdict === "unsure");
+  if (!rows.length) return;
+  let qp = photos.filter(p => !p.sheet).map(p => p.id); if (!qp.length) qp = photos.map(p => p.id);
+  const list = rows.map(c => `第 ${c.q} 題：學生寫「${c.stu}」；AI 先前答「${c.ai}」${c.alts ? `（其他 AI：${c.alts}）` : ""}`).join("\n");
+  addGroup(`🤖 重解 ${rows.map(c => c.q).join(", ")}`, qp,
+    `以下幾題學生的答案和 AI 的答案不同。請針對這幾題（只做這幾題）從頭仔細重算，不要預設任何一方是對的：\n${list}\n\n照輸出格式回答，並在「註：」寫「學生對」或「學生錯」加一句理由。`, provs);
+  showTab("answers");
+}
+
 // Plain snapshot of a group: what both the phone and the computer viewer render.
 function snap(g) {
   const ph = g.photoIds.length === 1 && photos.find(p => p.id === g.photoIds[0]);
   return {
-    id: g.id, title: g.title, thumb: ph && ph.thumb,
+    id: g.id, title: g.title, thumb: ph && ph.thumb, check: g.type === "sheet" ? buildCheck(g) : undefined,
     runs: g.runs.map(r => ({
       name: PROVIDERS[r.p].name, status: r.status, text: r.text || "", think: (r.think || "").slice(-200),
       err: r.err, note: r.note, secs: Math.round(((r.t1 || Date.now()) - (r.t0 || Date.now())) / 1000),
@@ -546,11 +623,12 @@ function renderGroup(g) {
   el.innerHTML = ER.groupHTML(snap(g), openRaw);
   el.querySelector('[data-a="copy"]').onclick = () => copy(g.runs.map(r => `【${PROVIDERS[r.p].name}】\n${r.text}`).join("\n\n"));
   el.querySelector('[data-a="retry"]').onclick = () => retryGroup(g);
+  const j = el.querySelector('[data-a="judge"]'); if (j) j.onclick = () => judge(g);
 }
 function retryGroup(g) {
   const provs = enabledProviders();
   g.runs.forEach(r => { r.runId = (r.runId || 0) + 1; r.ctrl && r.ctrl.abort(); });
-  g.runs = (provs.length ? provs : g.runs.map(r => r.p)).map(p => ({ p }));
+  g.runs = (provs.length ? (g.type === "sheet" ? provs.slice(0, 1) : provs) : g.runs.map(r => r.p)).map(p => ({ p }));
   g.runs.forEach(r => start(g, r));
 }
 function copy(t) {
@@ -589,6 +667,7 @@ function publish() {
 window.remoteCmd = json => {
   let c; try { c = JSON.parse(json); } catch { return; }
   if (c.action === "retry") { const g = groups.find(x => x.id === c.id); if (g) retryGroup(g); }
+  if (c.action === "judge") { const g = groups.find(x => x.id === c.id); if (g) judge(g); }
   if (c.action === "ask" && c.text) { $("#askText").value = String(c.text).slice(0, 2000); $("#btnAsk").click(); }
 };
 function renderServerInfo() {

@@ -61,6 +61,7 @@ function render() {
     });
     el.querySelector('[data-a="copy"]').onclick = () => navigator.clipboard.writeText(g.runs.map(r => `【${r.name}】\n${r.text}`).join("\n\n"));
     el.querySelector('[data-a="retry"]').onclick = () => cmd({ action: "retry", id: g.id });
+    const j = el.querySelector('[data-a="judge"]'); if (j) j.onclick = () => cmd({ action: "judge", id: g.id });
   });
   $("#noAns").classList.toggle("hidden", groups.length > 0);
 }
