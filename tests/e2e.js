@@ -160,6 +160,11 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   check("an answer the second AI changed is marked medium (yellow)", dis === "不同的答案|中", dis);
   const fig = await p.evaluate(() => { const f = ER.edgeFig("00→00: 0；00→10: −4；01→00: 5；state 10 = −4"); return [(f.match(/<line/g) || []).length, /−4<\/tspan>/.test(f)]; });
   check("edge-list answers get a diagram", fig[0] === 3 && fig[1], JSON.stringify(fig));
+  const multi = await p.evaluate(() => { const q = photos.find(x => x.type === "q"), keep = q.page; q.page = "3";
+    const twin = { ...q, id: "twin", retake: "" }; photos.push(twin); const n = groups.length;
+    answerPhoto(twin); const g = groups[n]; groups.splice(n); photos.pop(); q.page = keep;
+    return g && g.photoIds.length === 2 && g.override && /同一頁/.test(g.scope) && /另一個 AI 的答案/.test(g.scope); });
+  check("a second shot of the same page goes in one request with the first, plus its answers", multi);
   const shown = await p.evaluate(() => boardState().rows.filter(r => r.ans || r.copy).length);
   check("board lists only answered questions, no student column", (await p.$$("#answersGrid table.cmp tr")).length === shown && !(await p.$("#answersGrid td.stu")), shown);
   check("a question the student got wrong is shown in red", (await p.$$("#answersGrid tr.wrong")).length === (await p.evaluate(() => boardState().rows.filter(r => r.verdict === "bad" && (r.ans || r.copy)).length)) && (await p.$$("#answersGrid tr.wrong")).length > 0);

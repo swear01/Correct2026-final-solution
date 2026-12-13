@@ -697,12 +697,22 @@ function rotation() {
   const k = turn++ % ps.length; return [...ps.slice(k), ...ps.slice(0, k)];
 }
 
+// Every shot of the same printed question page (several photos of one page go in one request:
+// images are cheap input, thinking is the expensive part, and the model can use the clearest shot).
+function samePage(item) {
+  const isQ = p => p.type === "q" || p.type === "both";
+  return item.page && isQ(item) ? photos.filter(p => isQ(p) && p.page === item.page) : [item];
+}
+const PAGE_ASK = n => `這 ${n} 張是同一頁考卷的不同照片。以最清楚的為準，互相補足看不清楚的地方，回答這一頁的題目。`;
 function answerPhoto(item) {
   if (!enabledProviders().length) { toast("⚙️ 還沒設定 API key"); return; }
   const n = photos.indexOf(item) + 1;
   if (item.type === "sheet" || item.type === "both")
     addGroup(`✍️ ${n}`, [item.id], "請逐題抄出這張照片上學生手寫的答案和答案欄版面。", { type: "sheet", sys: SHEET_SYS, photo: item.id });
-  if (item.type !== "sheet")
+  const shots = samePage(item);
+  if (item.type !== "sheet" && shots.length > 1)          // a retake: every shot of the page plus its current answers to check
+    rerunPhoto(item, "📄");
+  else if (item.type !== "sheet")
     addGroup(`📄 ${n}`, [item.id], item.kind === "pdf" ? "請回答這份 PDF 裡的所有題目。" : "請回答這張照片裡的題目。", { photo: item.id });
 }
 $("#btnAsk").onclick = () => {
@@ -756,7 +766,7 @@ async function start(g, r) {
         // written out as text) is a failure, so the next provider gets the photo
         if (!g.sys && ![...ER.parseAnswers(r.text)].length) throw new Error("沒有答案");
         r.status = "done"; r.note = ""; r.t1 = Date.now(); dirty(g);
-        if (g.photo && !g.sys && !g.override && enabledProviders().length > 1 && store.get("autoCheck", true)) {
+        if (g.photo && !g.sys && !g.check && enabledProviders().length > 1 && store.get("autoCheck", true)) {
           const p = photos.find(x => x.id === g.photo); if (p) rerunPhoto(p, "🔍");
         }
         return;
@@ -833,7 +843,7 @@ function boardState() {
     params: p ? { list: p.list } : null,
     sheet: stu.size > 0, rows, photos: photos.length,
     missing: missingPages(),
-    retake: photos.map((p, i) => p.retake ? { n: i + 1, kind: p.type === "sheet" ? "答案卷" : "題目卷", page: p.page || "", why: p.retake } : null).filter(Boolean),
+    retake: photos.map((p, i) => p.retake && !samePage(p).some(x => !x.retake) ? { n: i + 1, kind: p.type === "sheet" ? "答案卷" : "題目卷", page: p.page || "", why: p.retake } : null).filter(Boolean),
     jobs: groups.map(g => { const r = g.runs[0] || {}; return { id: g.id, title: g.title, who: r.p ? PROVIDERS[r.p].name : "", status: r.status, secs: secs(r), err: r.err, note: r.note }; }),
     raw: groups.map(g => { const r = g.runs[0] || {}; return { id: g.id, title: g.title, text: r.text || r.think || "" }; }),
   };
@@ -908,14 +918,18 @@ function retryGroup(g) {
 // answers along to be checked; the current answers stay on screen until the checked ones replace them
 // A photo answered again by a different provider, with the previous answers to check (🔁 by hand,
 // 🔍 automatically after each first answer). Answers it changes show yellow on the board.
-function rerunAll() { for (const p of photos.filter(p => p.type !== "sheet")) rerunPhoto(p, "🔁"); }
+function rerunAll() {
+  const done = new Set();
+  for (const p of photos.filter(p => p.type !== "sheet")) { if (done.has(p.id)) continue; samePage(p).forEach(x => done.add(x.id)); rerunPhoto(p, "🔁"); }
+}
 function rerunPhoto(p, mark) {
-  const prev = groups.filter(g => g.photo === p.id && !g.sys && g.runs[0].text).pop();
+  const shots = samePage(p), ids = new Set(shots.map(x => x.id));
+  const prev = groups.filter(g => ids.has(g.photo) && !g.sys && g.runs[0].text).pop();
   const used = prev ? prev.runs[0].p : null, en = enabledProviders();
   const who = en.find(x => x !== used) || used || nextProvider();
   const old = prev ? [...ER.parseAnswers(prev.runs[0].text)].map(([q, a]) => `${q}. ${a.ans}`).join("\n") : "";
-  addGroup(`${mark} ${photos.indexOf(p) + 1}`, [p.id], (p.kind === "pdf" ? "請回答這份 PDF 裡的所有題目。" : "請回答這張照片裡的題目。") +
-    (old ? `\n另一個 AI 的答案如下，逐題檢查，錯的改正，對的照抄：\n${old}` : ""), { photo: p.id, override: true, runs: [{ p: who }] });
+  addGroup(`${mark} ${photos.indexOf(p) + 1}`, shots.map(x => x.id), (shots.length > 1 ? PAGE_ASK(shots.length) : p.kind === "pdf" ? "請回答這份 PDF 裡的所有題目。" : "請回答這張照片裡的題目。") +
+    (old ? `\n另一個 AI 的答案如下，逐題檢查，錯的改正，對的照抄：\n${old}` : ""), { photo: p.id, override: true, check: true, runs: [{ p: who }] });
 }
 function copy(t) {
   if (window.AndroidBridge && AndroidBridge.copy) return AndroidBridge.copy(t);
