@@ -10,6 +10,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
+import java.util.HashMap;
+import java.util.Map;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -82,27 +84,49 @@ public class LocalServer {
         if (json != null && !json.equals(state)) { state = json; version++; }
     }
 
+    /** iface name -> "cell" | "wifi" | "vpn" | "eth", filled by the activity from ConnectivityManager. */
+    public volatile Map<String, String> netKinds = new HashMap<>();
+
     public String infoJson() {
         StringBuilder sb = new StringBuilder("{\"port\":").append(PORT).append(",\"pin\":\"").append(pin).append("\",\"ips\":[");
-        List<String[]> ips = ipv4s();
+        List<String[]> ips = ipv4s(netKinds);
         for (int i = 0; i < ips.size(); i++) sb.append(i > 0 ? "," : "").append('"').append(ips.get(i)[0]).append('"');
         sb.append("],\"ifs\":[");   // interface names, so the app can label hotspot / Wi-Fi / USB
         for (int i = 0; i < ips.size(); i++) sb.append(i > 0 ? "," : "").append('"').append(ips.get(i)[1].replaceAll("[^A-Za-z0-9_.-]", "")).append('"');
+        sb.append("],\"kinds\":[");
+        for (int i = 0; i < ips.size(); i++) sb.append(i > 0 ? "," : "").append('"').append(ips.get(i)[2]).append('"');
         long seen = lastSeen == 0 ? -1 : System.currentTimeMillis() - lastSeen;
         return sb.append("],\"lastSeenMs\":").append(seen).append('}').toString();
     }
 
-    static List<String[]> ipv4s() {
+    private static final java.util.regex.Pattern CELL_NAME =
+        java.util.regex.Pattern.compile("^(rmnet|r_rmnet|ccmni|v4-|clat|dummy|seth|sipa|pdp|ppp|wwan|qmi|tun|ipsec|ims|epdg|rev_rmnet|cc2mni|mhi)");
+
+    /** Addresses a PC could reach: hotspot / USB tethering first, then Wi-Fi. Mobile data (carrier NAT, e.g. 10.x) is dropped. */
+    public static List<String[]> ipv4s(Map<String, String> kinds) {
         List<String[]> out = new ArrayList<>();
         try {
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!ni.isUp() || ni.isLoopback()) continue;
-                String name = ni.getName();
-                if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("dummy")) continue; // mobile data, not reachable
-                for (InetAddress a : Collections.list(ni.getInetAddresses()))
-                    if (a instanceof Inet4Address) out.add(new String[]{a.getHostAddress(), name});
+                String name = ni.getName(), k = kinds == null ? null : kinds.get(name);
+                if ("cell".equals(k) || "vpn".equals(k) || CELL_NAME.matcher(name).find()) continue;
+                String kind = k != null ? k                                     // a network the phone itself uses
+                    : name.matches("^(rndis|usb|ncm).*") ? "usb"
+                    : name.matches("^(ap|swlan|softap|wlan|wigig|wifi).*") ? "ap" // a Wi-Fi iface the phone does not use as a client = its hotspot
+                    : name.startsWith("bt") ? "bt" : "other";
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (!(a instanceof Inet4Address)) continue;
+                    byte[] b = a.getAddress();
+                    int b0 = b[0] & 255, b1 = b[1] & 255;
+                    if (b0 == 192 && b1 == 0) continue;                         // 464xlat
+                    if (b0 == 100 && b1 >= 64 && b1 < 128) continue;            // carrier-grade NAT
+                    if (b0 == 169 && b1 == 254) continue;                       // link-local
+                    out.add(new String[]{a.getHostAddress(), name, kind});
+                }
             }
         } catch (Exception ignored) { }
+        List<String> order = java.util.Arrays.asList("ap", "usb", "eth", "wifi", "bt", "other");
+        out.sort((x, y) -> order.indexOf(x[2]) - order.indexOf(y[2]));
         return out;
     }
 

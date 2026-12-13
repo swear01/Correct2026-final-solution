@@ -38,6 +38,10 @@ public class ServerTest {
         String pin = store.get("pin");
         check("PIN is 6 digits and persisted", pin != null && pin.matches("\\d{6}"));
         check("infoJson has port and pin", s.infoJson().contains("\"pin\":\"" + pin + "\""));
+        java.util.Map<String, String> all = new java.util.HashMap<>();
+        for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) all.put(ni.getName(), "cell");
+        check("interfaces of a mobile-data network are never offered", LocalServer.ipv4s(all).isEmpty());
+        check("infoJson lists kinds", s.infoJson().contains("\"kinds\":["));
         s.publish("{\"groups\":[{\"id\":1,\"title\":\"t\",\"runs\":[]}]}");
 
         HttpClient c = HttpClient.newHttpClient();

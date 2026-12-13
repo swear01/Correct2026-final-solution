@@ -144,9 +144,39 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
 
+    /** Which interfaces belong to networks the phone itself is on (mobile data, Wi-Fi client, VPN). Hotspot/USB tethering are not among them. */
+    private java.util.Map<String, String> netKinds() {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                android.net.LinkProperties lp = cm.getLinkProperties(n);
+                if (c == null || lp == null || lp.getInterfaceName() == null) continue;
+                String k = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) ? "vpn"
+                    : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ? "cell"
+                    : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? "wifi"
+                    : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ? "eth" : "other";
+                m.put(lp.getInterfaceName(), k);
+                for (android.net.LinkProperties st : stacked(lp)) if (st.getInterfaceName() != null) m.put(st.getInterfaceName(), k);
+            }
+        } catch (Exception ignored) { }
+        return m;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static java.util.List<android.net.LinkProperties> stacked(android.net.LinkProperties lp) {
+        try { return (java.util.List<android.net.LinkProperties>) lp.getClass().getMethod("getStackedLinks").invoke(lp); }
+        catch (Exception e) { return java.util.Collections.emptyList(); }
+    }
+
     class Bridge {
         @JavascriptInterface public void publish(String json) { if (server != null) server.publish(json); }
-        @JavascriptInterface public String serverInfo() { return server != null ? server.infoJson() : "{}"; }
+        @JavascriptInterface public String serverInfo() {
+            if (server == null) return "{}";
+            server.netKinds = netKinds();
+            return server.infoJson();
+        }
         @JavascriptInterface public void copy(String t) {
             runOnUiThread(() -> {
                 ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("answers", t));

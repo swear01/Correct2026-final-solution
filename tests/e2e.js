@@ -94,7 +94,7 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
   await ctx.addInitScript(() => {
     window.__pub = [];
-    window.AndroidBridge = { publish: j => window.__pub.push(j), serverInfo: () => JSON.stringify({ port: 8080, pin: "123456", ips: ["192.168.43.1", "10.61.12.241"], ifs: ["ap0", "wlan0"], lastSeenMs: 800 }), copy() {} };
+    window.AndroidBridge = { publish: j => window.__pub.push(j), serverInfo: () => JSON.stringify({ port: 8080, pin: "123456", ips: ["192.168.43.1", "10.61.12.241"], ifs: ["ap0", "wlan0"], kinds: ["ap", "wifi"], lastSeenMs: 800 }), copy() {} };
   });
   await mock(ctx, log, { fail529: true });
   const p = await ctx.newPage(); const errs = [];

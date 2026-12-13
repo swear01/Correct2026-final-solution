@@ -843,19 +843,21 @@ window.remoteCmd = json => {
   if (c.action === "judge") judge();
   if (c.action === "ask" && c.text) { $("#askText").value = String(c.text).slice(0, 2000); $("#btnAsk").click(); }
 };
-const IF_LABEL = n => /^(ap|swlan|softap|wlan1|wigig)/.test(n) ? "熱點" : /^(rndis|usb|ncm)/.test(n) ? "USB" : /^(wlan|wifi)/.test(n) ? "Wi-Fi" : /^eth/.test(n) ? "有線" : n;
+const KIND_LABEL = { ap: "熱點 ✓", usb: "USB ✓", eth: "有線", wifi: "Wi-Fi（學校網路通常連不到）", bt: "藍牙", other: "" };
+const ifKind = n => /^(ap|swlan|softap|wlan1|wigig)/.test(n) ? "ap" : /^(rndis|usb|ncm)/.test(n) ? "usb" : /^(wlan|wifi)/.test(n) ? "wifi" : /^eth/.test(n) ? "eth" : "other";
 function renderServerInfo() {
   if (!IS_APP) return;
   let info; try { info = JSON.parse(AndroidBridge.serverInfo()); } catch { return; }
   const box = $("#pcLink"); box.classList.remove("hidden");
-  const ifs = info.ifs || [];
+  const kinds = info.ips.map((_, i) => (info.kinds || [])[i] || ifKind((info.ifs || [])[i] || ""));
+  const good = kinds.some(k => k === "ap" || k === "usb");
   const urls = info.ips.length
-    ? info.ips.map((ip, i) => `http://${ip}:${info.port} <span class="muted">${ER.esc(IF_LABEL(ifs[i] || ""))}</span>`).join("<br>")
-    : "（先開手機熱點，再看這裡）";
+    ? info.ips.map((ip, i) => `http://${ip}:${info.port} <span class="muted">${ER.esc(KIND_LABEL[kinds[i]] ?? "")}</span>`).join("<br>")
+    : "—";
   const seen = info.lastSeenMs >= 0 && info.lastSeenMs < 5000;
-  box.innerHTML = `<div class="row"><div style="flex:3">💻 電腦連手機熱點後打開<br><b class="mono">${urls}</b></div>
+  box.innerHTML = `<div class="row"><div style="flex:3">💻 電腦打開（要打 <b>:${info.port}</b>）<br><b class="mono">${urls}</b></div>
     <div style="flex:1;text-align:right">PIN<br><b class="mono" style="font-size:22px">${info.pin}</b></div></div>
-    <div class="muted">${seen ? "✅ 電腦已連線" : "電腦尚未連線。電腦要連「這支手機的熱點」，用標「熱點」的網址"}</div>`;
+    <div class="${seen || good ? "muted" : "warn"}">${seen ? "✅ 電腦已連線" : good ? "電腦連這支手機的熱點，開標 ✓ 的網址" : "⚠️ 沒偵測到熱點：開手機熱點、電腦連上它（或插 USB 開網路共用）"}</div>`;
   $("#pcDot").textContent = seen ? "💻✓" : "";
 }
 
