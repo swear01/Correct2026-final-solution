@@ -11,7 +11,11 @@ const check = (what, ok, extra = "") => { console.log((ok ? "ok   " : "FAIL ") +
 
 // ---------- mocked model output ----------
 // triage: the test says what the next photo is; page 1 carries the student-ID rule
-const RULE = { N: { q: 3, mult: "213214321", mod: "1000000000" }, digits: [{ q: 4, name: "a", mod: 2, map: ["0", "1"] }, { q: 5, name: "b", mod: 3, map: ["0", "1", "2"] }] };
+// the rule comes back as code that the app runs in its sandbox worker (any rule shape works)
+const RULE = { text: "N = 學號數字 × 213214321 mod 10^9；a_i = n_i mod 2；b_i = n_i mod 3",
+  code: `const N = ((BigInt(sid.replace(/\\D/g, "")) * 213214321n) % 1000000000n).toString().padStart(9, "0");
+    return [{ q: 3, name: "N", val: N }, { q: 4, name: "a", val: [...N].map(x => x % 2).join("") }, { q: 5, name: "b", val: [...N].map(x => x % 3).join("") }];`,
+  example: { sid: "B00000001", vals: { N: "213214321" } } };
 let nextPage = "q";
 const TRIAGE = () => JSON.stringify(nextPage === "q"
   ? { type: "題目卷", questions: "1-99", context: "第 70–79 題的通道都是 BSC。", params: RULE }
@@ -53,7 +57,11 @@ async function mock(ctx, log, opts = {}) {
     const u = body.messages.find(m => m.role === "user");
     const user = u.content.filter(c => c.type === "text").map(c => c.text).join("\n");
     const [kind, text] = pick(sys, user);
-    log.push({ p: "openai", kind, user });
+    log.push({ p: "openai", kind, user, tools: (body.tools || []).map(t => t.function.name), toolResult: (body.messages.find(m => m.role === "tool") || {}).content });
+    if (kind === "q" && body.tools && !body.messages.some(m => m.role === "tool")) {   // first round: ask to run code
+      const call = { index: 0, id: "call_1", type: "function", function: { name: "js", arguments: JSON.stringify({ code: "12901234n * 317171717n % 1000000000n" }) } };
+      return r.fulfill({ status: 200, headers: CORS, body: `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] } }] })}\n\ndata: [DONE]\n\n` });
+    }
     await r.fulfill({ status: 200, headers: CORS, body: chat(text) });
   });
 }
@@ -108,12 +116,14 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   let rows = await rowsOf(p);
   check("photo triaged as question paper", await p.evaluate(() => photos[0].type === "q"));
   check("ID rule read off the page → N computed exactly", rows[3] && rows[3].ans === "847372114" && rows[4].ans === "001110110" && rows[5].ans === "211012111", JSON.stringify(rows[3]));
-  check("params table shows the rule", /213214321/.test(await p.innerText("#paramTable")));
+  check("params table shows the rule and the paper's example check", /213214321/.test(await p.innerText("#paramTable")) && /範例驗算相符/.test(await p.innerText("#paramTable")), await p.innerText("#paramTable"));
   check("answers in question order", JSON.stringify(Object.keys(rows).map(Number)) === "[3,4,5,72,77,89,90,92,99]", Object.keys(rows).join(","));
   check("LaTeX stripped from answers", rows[72].ans === "BSC(13/27)", rows[72].ans);
   check("unreadable question marked", rows[99].unclear);
   check("page sent whole (no split)", log.filter(l => l.types).every(l => JSON.stringify(l.types) === '["image","text"]'), JSON.stringify(log.filter(l => l.types).map(l => l.types)));
   const qReq = log.find(l => l.kind === "q");
+  const tq = log.find(l => l.p === "openai" && l.toolResult);
+  check("GPT's js tool ran in the sandbox", tq && tq.toolResult === "539198778", JSON.stringify(log.filter(l => l.p === "openai").map(l => [l.kind, l.tools, l.toolResult])));
   check("question request carries params and shared context", /847372114/.test(qReq.user) && /都是 BSC/.test(qReq.user), qReq.user.slice(0, 200));
 
   // 2) answer sheet: same shutter, triaged as a sheet → transcription → verdicts → auto formatting
@@ -150,6 +160,12 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   check("re-solve skips the ID-rule questions", jReq && !/第 5 題/.test(jReq.user) && /第 77 題/.test(jReq.user), jReq && jReq.user);
   rows = await rowsOf(p);
   check("after re-solve Q77 becomes ✓ (AI now agrees with the student)", rows[77].verdict === "ok", JSON.stringify(rows[77]));
+  // the sandbox can't reach the network and gets stopped when it loops forever
+  const sb = await p.evaluate(async () => [await sandbox("typeof fetch"), await sandbox("while(true){}", undefined, 500), await sandbox("return sid.length", "B1")]);
+  check("sandbox: no network, infinite loop stopped, function mode", sb[0].text === "undefined" && !sb[1].ok && sb[2].text === "2", JSON.stringify(sb));
+  // a rule saved by v1.10 (multiplier form) still works
+  const old = await p.evaluate(async () => { store.set("paramRule", { N: { q: 3, mult: "213214321", mod: "1000000000" }, digits: [{ q: 4, name: "a", mod: 2, map: ["0", "1"] }] }); await refreshParams(); return computeParams().list; });
+  check("v1.10 rule format still computed", old[0].val === "847372114" && old[1].val === "001110110", JSON.stringify(old));
   check("no page errors", errs.length === 0, errs.join("\n"));
 
   // 4) computer viewer renders the same board (state mocked)

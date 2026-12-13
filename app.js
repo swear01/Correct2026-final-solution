@@ -19,9 +19,9 @@ const PROVIDERS = {
 };
 const DEFAULT_CFG = {
   anthropic: { on: true,  model: "claude-opus-5-5", effort: "medium", code: true },
-  openai:    { on: false, model: "gpt-6.1-terra",   effort: "medium" },
-  gemini:    { on: false, model: "gemini-4-neon", endpoint: "auto" },
-  opencode:  { on: false, model: "hy4-flash" },
+  openai:    { on: false, model: "gpt-6.1-terra",   effort: "medium", code: true },
+  gemini:    { on: false, model: "gemini-4-neon", endpoint: "auto", code: true },
+  opencode:  { on: false, model: "hy4-flash", code: true },
 };
 
 const DEFAULT_SYS = `你是台大「錯誤更正碼」課程的頂尖助教，在考試允許使用 AI 的最後 30 分鐘幫學生作答。目標是「快」而且「準」。你會收到一張題目卷照片、學生的個人參數或學號、從其他頁讀到的全卷共用資訊，以及要回答的範圍。
@@ -35,7 +35,7 @@ const DEFAULT_SYS = `你是台大「錯誤更正碼」課程的頂尖助教，�
 1. 回答照片中「題號完整出現」的每一題，依題號順序，一題寫完再寫下一題。不要寒暄、不要重述題目、不要寫推導過程。
 2. 答案要簡短、格式標準化：數字照題目要求的位數或科學記號；向量、集合、多項式寫在一行；多個值用「, 」分隔。
 3. 不要用 LaTeX 或 Markdown 數學語法，用一般文字和 Unicode 符號（α、ε、x^3、x_1、⊕、≤）。
-4. 題目用到學號算出的個人參數時，用程式提供的數值；沒有提供就依題目的規定，用學號自己算（要非常小心算對）。
+4. 題目用到學號算出的個人參數時，用程式提供的數值；沒有提供就依題目的規定，用學號自己算（要非常小心算對）。有程式執行工具就用它算數值（大數、有限體、機率），不要心算。
 5. 畫圖題（Tanner graph、trellis、電路、樹）把圖改成文字：列出所有邊（如「子0-甲0, 子1-甲1」）、節點值、邊上的機率。
 6. 證明題給可以直接抄的精簡完整證明（每步一個等號或不等號，附極短中文理由），可以多行。
 7. 不確定講義的記號時，用最標準的慣例作答，信心標「中」或「低」，並在答案下一行寫「註：…」說明採用的慣例。
@@ -68,10 +68,10 @@ const TRIAGE_SYS = `你是考卷分類員。看這張照片，只輸出一個 JS
   "題目卷+作答"：題目旁邊就是作答空間，而且學生已經在上面寫了答案。
 - questions：照片中看得到的題號範圍，例如 "1-12"。
 - context：作答「其他頁」會用到的全卷共用資訊，精簡照抄：符號定義、常數、題組共用的設定（例如「第 20–30 題都用這個 H 矩陣」）、作答格式規定。沒有就 ""。
-- params：這頁如果規定了怎麼用學號算個人參數，照規定寫成：
-  {"N": {"q": <題號>, "mult": "<乘數，數字字串>", "mod": "<模數，數字字串>"}, "digits": [{"q": <題號>, "name": "<名稱，例如 a>", "mod": <整數>, "map": ["<x mod 結果 0 對應的符號>", "<1 對應的>", ...]}]}
-  N = (學號的數字部分 × 乘數) mod 模數，補零到模數的位數。digits 是「把 N 的每一位數字 x 換成 map[x mod mod]」的參數，沒有就 []。
-  規則不是這種形式就寫 {"text": "<規則原文>"}。這頁沒有學號規則就寫 null。`;
+- params：這頁如果規定了怎麼用學號算個人參數（任何形式：乘法、mod、取位數、查表、雜湊、拼接…），寫成：
+  {"text": "<規則原文，精簡>", "code": "<JavaScript 函式本體>", "example": <題目有附範例就寫 {"sid": "<範例學號>", "vals": {"<參數名>": "<範例值>"}}，沒有就 null>}
+  code 會在沙盒裡執行：參數 sid 是學生填的學號字串（例如 "B12901234"），必須 return 陣列 [{"q": <題號>, "name": "<參數名>", "val": "<值，字串>"}, ...]，每個要填的參數一項。大數一律用 BigInt，位數照規定補零，符號（α、ᾱ…）照考卷寫法。不能用網路。
+  這頁沒有學號規則就寫 null。`;
 
 // Rewrite the answers to fix in the layout of the student's answer sheet, ready to copy.
 const FMT_SYS = `你是答案卷抄寫助理。照片是學生的答案卷。下面會給你幾題的正確答案和該題答案欄的版面。請把每題答案整理成「照答案卷的版面可以直接抄上去」的樣子：有幾格就分幾格、哪裡換行就換行、表格照列、圖照答案卷上印好的圖標出要填的位置。不要改變答案的值。
@@ -155,8 +155,7 @@ function renderProviders() {
       ${p === "gemini" ? `<label>端點</label><select data-k="endpoint">
         ${[["auto", "自動"], ["studio", "AI Studio"], ["vertex", "Vertex AI"]]
           .map(([v, t]) => `<option value="${v}" ${v === c.endpoint ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
-      ${p === "anthropic" ? `
-        <label><input type="checkbox" data-k="code" ${c.code ? "checked" : ""}>用 Python 驗算</label>` : ""}
+      <label><input type="checkbox" data-k="code" ${c.code ? "checked" : ""}>用程式驗算數值（${p === "anthropic" || p === "gemini" ? "雲端執行" : "手機上執行"}）</label>
       <div class="row" style="margin-top:6px"><button data-test>測試連線</button><span class="muted" data-out style="flex:2"></span></div>`;
     d.querySelector('[data-k="model"]').value = c.model;
     const keyIn = d.querySelector("[data-key]"); keyIn.value = keys.get(p);
@@ -222,35 +221,63 @@ $("#importPick").onchange = async e => { const f = e.target.files[0]; e.target.v
 $("#btnImportText").onclick = () => { const t = $("#importText").value.trim(); if (t) importSettings(t); };
 
 // ======================= personal parameters =======================
-// The rule (multiplier, modulus, digit maps) differs per exam, so it is read off the paper by
-// the triage call; the arithmetic itself is done here exactly with BigInt.
+// Every exam defines its own rule for turning the student ID into personal parameters. The
+// triage call reads the rule and writes it as a small JavaScript function; the function runs
+// here in a sandboxed worker, so the numbers are computed exactly rather than by the model.
 function paramRule() { return store.get("paramRule", null); }
-function computeParams(sid, rule = paramRule()) {
-  const digits = (sid || "").replace(/\D/g, "");
-  if (!digits || !rule || !rule.N || !/^\d+$/.test(rule.N.mult || "") || !/^\d+$/.test(rule.N.mod || "")) return null;
-  const mod = BigInt(rule.N.mod), width = rule.N.mod.replace(/^1(0+)$/, "$1").length || rule.N.mod.length;
-  const N = ((BigInt(digits) * BigInt(rule.N.mult)) % mod).toString().padStart(width, "0");
-  const list = [{ q: rule.N.q, name: "N", val: N }];
-  for (const d of rule.digits || []) {
-    if (!(d.mod > 0) || !Array.isArray(d.map) || d.map.length < d.mod) continue;
-    list.push({ q: d.q, name: d.name, val: [...N].map(x => d.map[+x % d.mod]).join("") });
+// v1.10 stored the rule as { N: {q, mult, mod}, digits: [...] }: turn that into code
+function ruleCode(r) {
+  if (!r) return "";
+  if (typeof r.code === "string" && r.code.trim()) return r.code;
+  if (r.N && /^\d+$/.test(r.N.mult || "") && /^\d+$/.test(r.N.mod || "")) {
+    const w = r.N.mod.replace(/^1(0+)$/, "$1").length || r.N.mod.length;
+    return `const N = ((BigInt(sid.replace(/\\D/g, "")) * ${r.N.mult}n) % ${r.N.mod}n).toString().padStart(${w}, "0");
+      return [{ q: ${+r.N.q || 0}, name: "N", val: N }, ...${JSON.stringify(r.digits || [])}.map(d => ({ q: d.q, name: d.name, val: [...N].map(x => d.map[+x % d.mod]).join("") }))];`;
   }
-  return { digits, N, list };
+  return "";
 }
+function sandbox(code, arg, ms = 3000) {
+  return new Promise(res => {
+    let w; try { w = new Worker("calc-worker.js"); } catch (e) { return res({ ok: false, text: "沙盒無法啟動：" + e.message, log: [] }); }
+    const t = setTimeout(() => { w.terminate(); res({ ok: false, text: `超過 ${ms / 1000} 秒，已中止`, log: [] }); }, ms);
+    w.onmessage = e => { clearTimeout(t); w.terminate(); res(e.data); };
+    w.onerror = e => { e.preventDefault(); clearTimeout(t); w.terminate(); res({ ok: false, text: e.message || "沙盒錯誤", log: [] }); };
+    w.postMessage({ id: 1, code, arg });
+  });
+}
+const cleanList = v => Array.isArray(v) ? v.filter(x => x && x.name != null && x.val != null).map(x => ({ q: +x.q || null, name: String(x.name), val: String(x.val) })) : null;
+let paramCache = { key: null, list: null, err: "", example: "" };
+async function refreshParams() {
+  const sid = $("#sid").value.trim(), r = paramRule(), code = ruleCode(r), key = sid + "\u0000" + code;
+  if (!sid || !code) { paramCache = { key, list: null, err: "", example: "" }; renderParams(); markPublish(); dirty(); return; }
+  if (paramCache.key === key) return;
+  paramCache = { key, list: null, err: "計算中…", example: "" }; renderParams();
+  const out = await sandbox(code, sid), list = out.ok ? cleanList(out.value) : null;
+  let example = "";
+  if (list && r.example && r.example.sid && r.example.vals) {        // the paper's own worked example, if any
+    const ex = await sandbox(code, String(r.example.sid)), got = ex.ok ? cleanList(ex.value) || [] : [];
+    const bad = Object.entries(r.example.vals).filter(([n, v]) => { const g = got.find(x => x.name === n); return !g || g.val.replace(/\s/g, "") !== String(v).replace(/\s/g, ""); });
+    example = bad.length ? `⚠️ 用考卷範例驗算不符：${bad.map(([n]) => n).join(", ")}` : "✓ 考卷範例驗算相符";
+  }
+  if (paramCache.key !== key) return;                              // student ID changed meanwhile
+  paramCache = { key, list, err: list ? "" : "規則程式出錯：" + (out.ok ? "回傳格式不對" : out.text), example };
+  renderParams(); markPublish(); dirty();
+}
+function computeParams() { return paramCache.list ? { list: paramCache.list } : null; }
 function paramsText() {
-  const sid = $("#sid").value.trim(), p = computeParams(sid), r = paramRule();
-  if (p) return `學生個人參數（程式已算好，直接使用）：${p.list.map(x => `${x.name} = ${x.val}`).join("；")}`;
+  const sid = $("#sid").value.trim(), p = computeParams(), r = paramRule();
+  if (p) return `學生個人參數（程式已依考卷規則算好，直接使用）：${p.list.map(x => `${x.name} = ${x.val}`).join("；")}`;
   if (sid) return `學生學號：${sid}${r && r.text ? `\n學號參數規則：${r.text}` : ""}`;
   return "（學生沒有提供學號）";
 }
 function renderParams() {
-  const p = computeParams($("#sid").value), r = paramRule();
-  $("#paramTable").innerHTML = p
-    ? p.list.map(x => `<tr><td>${x.q ?? ""} ${ER.esc(x.name)}</td><td><b>${ER.esc(x.val)}</b></td></tr>`).join("") +
-      `<tr><td colspan=2 class="muted">N = 學號 × ${ER.esc(r.N.mult)} mod ${ER.esc(r.N.mod)}（AI 從考卷讀到，請核對）</td></tr>`
-    : `<tr><td class="muted">${r && r.text ? "規則：" + ER.esc(r.text) : "拍到學號規則那頁後自動計算"}</td></tr>`;
+  const p = computeParams(), r = paramRule(), esc = ER.esc;
+  $("#paramTable").innerHTML = (p ? p.list.map(x => `<tr><td>${x.q ?? ""} ${esc(x.name)}</td><td><b>${esc(x.val)}</b></td></tr>`).join("") : "") +
+    (r ? `<tr><td colspan=2 class="muted">規則（AI 從考卷讀到，請核對）：${esc(r.text || (r.N ? `N = 學號 × ${r.N.mult} mod ${r.N.mod}` : ""))}</td></tr>` : `<tr><td class="muted">拍到學號規則那頁後自動計算</td></tr>`) +
+    (paramCache.example ? `<tr><td colspan=2 class="muted">${esc(paramCache.example)}</td></tr>` : "") +
+    (paramCache.err ? `<tr><td colspan=2 class="warn">${esc(paramCache.err)}</td></tr>` : "");
 }
-$("#sid").addEventListener("input", () => { renderParams(); markPublish(); });
+$("#sid").addEventListener("input", () => refreshParams());
 
 // ======================= camera =======================
 let stream = null, facing = "environment", imageCapture = null;
@@ -452,12 +479,17 @@ const PROVIDER_RUN = {
     const resp = await fetch(url, {
       method: "POST", signal: o.signal,
       headers: { "content-type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: o.system }] }, contents: [{ role: "user", parts }] }),
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: o.system }] }, contents: [{ role: "user", parts }],
+        ...(o.cfg.code ? { tools: [{ codeExecution: {} }] } : {}) }),     // Gemini runs the Python itself
     });
     if (!resp.ok) throw await httpErr(resp);
     for await (const ev of sse(resp)) {
       const c = ev.candidates && ev.candidates[0];
-      for (const p of (c && c.content && c.content.parts) || []) { if (p.text) (p.thought ? o.onThink : o.onText)(p.text); }
+      for (const p of (c && c.content && c.content.parts) || []) {
+        if (p.text) (p.thought ? o.onThink : o.onText)(p.text);
+        else if (p.executableCode) o.onThink("\n[執行程式…]");
+        else if (p.codeExecutionResult) o.onThink("\n" + String(p.codeExecutionResult.output || "").slice(0, 300));
+      }
       if (ev.error) throw new Error(ev.error.message);
     }
   },
@@ -476,35 +508,60 @@ function anthropicFetch(body, signal) {
     body: JSON.stringify(body),
   });
 }
+// GPT and OpenCode get a `js` tool that runs in the sandbox worker on this device.
+const JS_TOOL = { type: "function", function: { name: "js", description: "在手機上的沙盒執行 JavaScript，回傳最後一個運算式的值和 console.log 輸出。支援 BigInt。用來驗算數值（大數、mod、有限體、機率、矩陣），不能用網路。",
+  parameters: { type: "object", properties: { code: { type: "string", description: "JavaScript 程式碼" } }, required: ["code"] } } };
 async function openaiCompat(o, url, p) {
   const content = o.parts.map(x => x.kind === "pdf"
     ? { type: "file", file: { filename: "exam.pdf", file_data: `data:${x.mime};base64,${x.data}` } }
     : { type: "image_url", image_url: { url: `data:${x.mime};base64,${x.data}`, detail: "high" } });
   content.push({ type: "text", text: o.text });
+  if (p === "opencode") content.forEach(c => { if (c.image_url) delete c.image_url.detail; });
   const body = { model: o.cfg.model, stream: true, messages: [{ role: "system", content: o.system }, { role: "user", content }] };
   if (p === "openai" && o.cfg.effort) body.reasoning_effort = o.cfg.effort;
-  if (p === "opencode") content.forEach(c => { if (c.image_url) delete c.image_url.detail; });
-  let resp;
-  try {
-    resp = await fetch(url, {
-      method: "POST", signal: o.signal,
-      // OpenCode Go routes and caches by a stable per-conversation session id
-      headers: { "content-type": "application/json", authorization: "Bearer " + keys.get(p), ...(p === "opencode" ? { "x-opencode-session": o.session || "ses_examai" } : {}) },
-      body: JSON.stringify(body),
-    });
-  } catch (e) {
-    // a CORS block looks like a dropped connection; don't burn the retries on it
-    if (p === "opencode" && !IS_APP && e.name === "TypeError") {
-      const x = new Error("OpenCode 只能在 App 裡用（網頁版被 CORS 擋）"); x.fatal = true; throw x;
+  if (o.cfg.code) body.tools = [JS_TOOL];
+  for (let round = 0; round < 8; round++) {
+    if (round === 7) delete body.tools;                             // last round: answer, no more tool calls
+    let resp;
+    try {
+      resp = await fetch(url, {
+        method: "POST", signal: o.signal,
+        // OpenCode Go routes and caches by a stable per-conversation session id
+        headers: { "content-type": "application/json", authorization: "Bearer " + keys.get(p), ...(p === "opencode" ? { "x-opencode-session": o.session || "ses_examai" } : {}) },
+        body: JSON.stringify(body),
+      });
+    } catch (e) {
+      // a CORS block looks like a dropped connection; don't burn the retries on it
+      if (p === "opencode" && !IS_APP && e.name === "TypeError") {
+        const x = new Error("OpenCode 只能在 App 裡用（網頁版被 CORS 擋）"); x.fatal = true; throw x;
+      }
+      throw e;
     }
-    throw e;
-  }
-  if (!resp.ok) throw await httpErr(resp);
-  for await (const ev of sse(resp)) {
-    if (ev.error) throw new Error(ev.error.message || "stream error");
-    const d = ev.choices && ev.choices[0] && ev.choices[0].delta; if (!d) continue;
-    if (d.reasoning_content) o.onThink(d.reasoning_content);
-    if (d.content) o.onText(d.content);
+    if (!resp.ok) throw await httpErr(resp);
+    const calls = []; let said = "";
+    for await (const ev of sse(resp)) {
+      if (ev.error) throw new Error(ev.error.message || "stream error");
+      const d = ev.choices && ev.choices[0] && ev.choices[0].delta; if (!d) continue;
+      if (d.reasoning_content) o.onThink(d.reasoning_content);
+      if (d.content) { said += d.content; o.onText(d.content); }
+      for (const tc of d.tool_calls || []) {
+        const c = calls[tc.index ?? calls.length] ||= { id: "", type: "function", function: { name: "", arguments: "" } };
+        if (tc.id) c.id = tc.id;
+        if (tc.function && tc.function.name) c.function.name += tc.function.name;
+        if (tc.function && tc.function.arguments) c.function.arguments += tc.function.arguments;
+      }
+    }
+    const todo = calls.filter(Boolean);
+    if (!todo.length) return;
+    body.messages.push({ role: "assistant", content: said || null, tool_calls: todo });
+    for (const c of todo) {
+      let code = ""; try { code = JSON.parse(c.function.arguments || "{}").code || ""; } catch { code = c.function.arguments; }
+      o.onThink(`\n[驗算] ${code.slice(0, 160)}`);
+      const r = await sandbox(code);
+      const out = (r.log.length ? r.log.join("\n") + "\n" : "") + (r.ok ? r.text : "錯誤：" + r.text);
+      o.onThink(`\n→ ${out.slice(0, 200)}`);
+      body.messages.push({ role: "tool", tool_call_id: c.id, content: out.slice(0, 4000) || "(沒有輸出)" });
+    }
   }
 }
 
@@ -554,7 +611,7 @@ async function triage(item) {
       item.type = /作答/.test(ty) && /題目/.test(ty) ? "both" : /答案卷/.test(ty) ? "sheet" : "q";
       item.ctx = typeof j.context === "string" ? j.context.trim() : "";
       item.qs = typeof j.questions === "string" ? j.questions : "";
-      if (j.params && typeof j.params === "object") { store.set("paramRule", j.params); renderParams(); markPublish(); }
+      if (j.params && typeof j.params === "object") { store.set("paramRule", j.params); await refreshParams(); }
       idb.put(item).catch(() => {}); renderThumbs();
       return;
     } catch (e) { clearTimeout(t); }
@@ -663,7 +720,7 @@ function boardState() {
       else { const old = ai.get(q); if (!old || g.override || rank(a) >= rank(old)) ai.set(q, { ...a, gid: g.id }); }
     }
   }
-  const p = computeParams($("#sid").value);
+  const p = computeParams();
   if (p) for (const x of p.list) if (x.q) ai.set(+x.q, { ans: x.val, conf: "", note: "學號計算", gid: 0 });
   const rows = [...new Set([...ai.keys(), ...stu.keys()])].sort((a, b) => a - b).map(q => {
     const a = ai.get(q), s = stu.get(q);
@@ -678,7 +735,7 @@ function boardState() {
   });
   const secs = r => Math.round(((r.t1 || Date.now()) - (r.t0 || Date.now())) / 1000);
   return {
-    params: p ? { list: p.list, rule: paramRule() } : null,
+    params: p ? { list: p.list } : null,
     sheet: stu.size > 0, rows, photos: photos.length,
     jobs: groups.map(g => { const r = g.runs[0] || {}; return { id: g.id, title: g.title, who: r.p ? PROVIDERS[r.p].name : "", status: r.status, secs: secs(r), err: r.err, note: r.note }; }),
     raw: groups.map(g => { const r = g.runs[0] || {}; return { id: g.id, title: g.title, text: r.text || r.think || "" }; }),
@@ -761,6 +818,7 @@ $("#btnClearAll").onclick = async () => {
   if (!confirm("清除這台裝置上的所有照片與答案？（API keys 不會清）")) return;
   groups.forEach(g => g.runs.forEach(r => r.ctrl && r.ctrl.abort()));
   groups = []; photos = []; store.set("groups", []); store.set("paramRule", null); store.set("fmtSig", ""); fmtSig = "";
+  paramCache = { key: null, list: null, err: "", example: "" };
   await idb.clear().catch(() => {});
   renderThumbs(); renderParams(); renderAnswers();
 };
@@ -805,7 +863,7 @@ function renderServerInfo() {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } });
 
 (async function init() {
-  initSettings(); renderParams();
+  initSettings(); renderParams(); refreshParams();
   try { photos = (await idb.all()).sort((a, b) => a.id.localeCompare(b.id)).map(p => ({ ...p, type: p.type || (p.sheet ? "sheet" : "q") })); } catch {}
   renderThumbs(); renderAnswers();
   if (IS_APP) { renderServerInfo(); setInterval(renderServerInfo, 2000); }
