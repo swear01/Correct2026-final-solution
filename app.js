@@ -381,7 +381,7 @@ function renderThumbs() {
     d.innerHTML = (im.kind === "pdf" ? `<div class="pdf">PDF</div>` : `<img src="${im.thumb}">`) +
       `<span>${i + 1} ${im.type ? TYPE_ICON[im.type] : "⏳"}</span><button>✕</button>`;
     if (im.type === "sheet") d.classList.add("sheet");
-    d.querySelector("button").onclick = e => { e.stopPropagation(); if (!confirm("刪除這張照片？")) return; photos = photos.filter(x => x !== im); idb.del(im.id).catch(() => {}); renderThumbs(); };
+    d.querySelector("button").onclick = e => { e.stopPropagation(); if (!confirm("刪除這張照片？")) return; photos = photos.filter(x => x !== im); idb.del(im.id).catch(() => {}); dropOrphans(); renderThumbs(); };
     if (im.kind === "image") d.onclick = () => preview(im);
     box.appendChild(d);
   });
@@ -614,6 +614,14 @@ async function loadGroups() {
   seq = groups.reduce((m, g) => Math.max(m, g.id), 0);
   groupsLoaded = true;
   if (g) localStorage.removeItem("eai_groups");
+}
+// jobs (and their answers) whose photos were all deleted go too; a stuck "📄 0" job came from this
+function dropOrphans() {
+  const ids = new Set(photos.map(p => p.id));
+  const gone = groups.filter(g => (g.photoIds || []).length && !g.photoIds.some(id => ids.has(id)));
+  if (!gone.length) return;
+  for (const g of gone) for (const r of g.runs) r.ctrl && r.ctrl.abort();
+  groups = groups.filter(g => !gone.includes(g)); dirty();
 }
 const saveGroups = debounce(() => {
   if (!groupsLoaded) return;
@@ -929,7 +937,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
   initSettings(); renderParams(); refreshParams();
   await loadGroups();
   try { photos = (await idb.all()).sort((a, b) => a.id.localeCompare(b.id)).map(p => ({ ...p, type: p.type || (p.sheet ? "sheet" : "q") })); } catch {}
-  renderThumbs(); renderAnswers();
+  dropOrphans(); renderThumbs(); renderAnswers();
   if (IS_APP) { renderServerInfo(); setInterval(renderServerInfo, 2000); }
   navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {});
   const t = store.get("tab", "shoot");

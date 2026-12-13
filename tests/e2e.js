@@ -161,6 +161,8 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   await p.waitForTimeout(1500);
   const saved = await p.evaluate(async () => [((await idb.get("groups")) || []).length, groups.length, !!localStorage.getItem("eai_groups")]);
   check("answers saved in IndexedDB, not localStorage", saved[0] === saved[1] && saved[0] > 0 && !saved[2], JSON.stringify(saved));
+  const orphan = await p.evaluate(() => { const n = groups.length; groups.push({ id: 999, title: "📄 0", photoIds: ["gone"], runs: [{ status: "err" }] }); dropOrphans(); return groups.length === n; });
+  check("a job whose photo was deleted is dropped", orphan);
   check("answer HTML is escaped, SVG cannot run script", rich.raw === 1 && !rich.script && !(await p.evaluate(() => window.__x)));
 
   // published to the computer viewer, without keys
