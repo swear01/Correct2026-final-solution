@@ -808,9 +808,14 @@ function judge() {
 // ---------- rendering ----------
 let boardDirty = true;
 function dirty() { boardDirty = true; }
+// while any answer is being generated the app runs a foreground service, so the phone keeps its
+// network when it is in the background (MIUI cuts a background app's network: "Failed to fetch")
+let busyNow = false;
 setInterval(() => {
   if (boardDirty) { boardDirty = false; renderAnswers(); saveGroups(); }
   publish();
+  const busy = groups.some(g => g.runs.some(r => r.status === "run"));
+  if (busy !== busyNow && IS_APP && AndroidBridge.busy) { busyNow = busy; AndroidBridge.busy(busy); }
 }, 250);
 setInterval(() => groups.some(g => g.runs.some(r => r.status === "run")) && dirty(), 1000);
 

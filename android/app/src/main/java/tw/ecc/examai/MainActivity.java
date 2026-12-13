@@ -138,7 +138,7 @@ public class MainActivity extends Activity {
         pending.onReceiveValue(out); pending = null;
     }
 
-    @Override protected void onDestroy() { if (server != null) server.stop(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (server != null) server.stop(); stopService(new Intent(this, KeepAlive.class)); super.onDestroy(); }
 
     @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
 
@@ -178,6 +178,10 @@ public class MainActivity extends Activity {
             if (server == null) return "{}";
             server.netKinds = netKinds();
             return server.infoJson();
+        }
+        @JavascriptInterface public void busy(boolean on) {
+            Intent i = new Intent(MainActivity.this, KeepAlive.class);
+            try { if (on) startForegroundService(i); else stopService(i); } catch (Exception ignored) { }
         }
         @JavascriptInterface public void copy(String t) {
             runOnUiThread(() -> {
