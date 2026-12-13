@@ -152,6 +152,45 @@ async function photoPng(b) { // a plain "page" image to upload
   check("viewer judge button sends command", cmds.some(c => JSON.parse(c).action === "judge"));
   check("viewer has no page errors", pcErr.length === 0, pcErr.join("\n"));
 
+  // 5) DeepSeek through OpenCode answers; Gemini on a model with no free-tier quota (429 limit 0)
+  //    fails at once with a clear hint instead of burning the automatic retries
+  {
+    const c5 = await b.newContext({ viewport: { width: 390, height: 844 } });
+    const oc = [];
+    await c5.route("https://opencode.ai/**", async r => {
+      const body = JSON.parse(r.request().postData());
+      oc.push({ url: r.request().url(), auth: r.request().headers()["authorization"], model: body.model, types: body.messages[1].content.map(c => c.type), detail: body.messages[1].content.some(c => c.image_url && "detail" in c.image_url) });
+      const s = Q.gpt.match(/[\s\S]{1,10}/g).map(t => `data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\n`).join("") + "data: [DONE]\n\n";
+      await r.fulfill({ status: 200, headers: CORS, body: s });
+    });
+    await c5.route("https://generativelanguage.googleapis.com/**", async r => {
+      await r.fulfill({ status: 429, headers: { "access-control-allow-origin": "*", "content-type": "application/json" }, body: JSON.stringify({ error: { code: 429, status: "RESOURCE_EXHAUSTED",
+        message: "You exceeded your current quota. Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-4-neon\nPlease retry in 40s." } }) });
+    });
+    // count at the page's fetch(): Chromium may replay an intercepted request on its own
+    await c5.addInitScript(() => { const f = window.fetch; window.__gem = 0; window.fetch = (u, o) => { if (String(u).includes("generativelanguage")) window.__gem++; return f(u, o); }; });
+    const p5 = await c5.newPage(); const e5 = []; p5.on("pageerror", e => e5.push(e.message));
+    await p5.goto(base);
+    await p5.evaluate(() => {
+      localStorage.setItem("eai_key_opencode", "oc-test"); localStorage.setItem("eai_key_gemini", "AIza-test");
+      localStorage.setItem("eai_cfg", JSON.stringify({ anthropic: { on: false }, opencode: { on: true }, gemini: { on: true } }));
+    });
+    await p5.reload();
+    await p5.setInputFiles("#filePick", { name: "q.png", mimeType: "image/png", buffer: img });
+    await p5.click("header [data-tab=answers]");
+    await p5.waitForFunction(() => document.querySelectorAll("#answersGrid .st.done").length >= 1 && document.querySelectorAll("#answersGrid .st.err").length >= 1, null, { timeout: 30000 });
+    const o = oc[0] || {};
+    check("OpenCode: endpoint, bearer key, model", o.url === "https://opencode.ai/inference/openai/v1/chat/completions" && o.auth === "Bearer oc-test" && o.model === "deepseek-v4.1-flash", JSON.stringify(o));
+    check("OpenCode: images sent without detail", JSON.stringify(o.types) === '["image_url","image_url","text"]' && !o.detail, JSON.stringify(o));
+    await p5.waitForTimeout(500);
+    const gemFetches = await p5.evaluate(() => window.__gem);
+    check("Gemini 429 limit 0 is not retried", gemFetches === 1, `${gemFetches} fetches`);
+    const gErr = await p5.innerText("#answersGrid");
+    check("Gemini 429 limit 0 explains the free tier", /gemini-4-hydrogen/.test(gErr), gErr.slice(0, 400));
+    check("no page errors (OpenCode/Gemini)", e5.length === 0, e5.join("\n"));
+    await c5.close();
+  }
+
   await b.close(); srv.close();
   console.log(fails ? `${fails} failed` : "all e2e tests passed");
   process.exit(fails ? 1 : 0);

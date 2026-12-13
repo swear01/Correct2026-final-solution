@@ -1,6 +1,7 @@
 "use strict";
 // 考試 AI 助手 — a static page with no backend. API keys stay in this browser and
-// requests go straight from the device to each provider (all four allow browser CORS).
+// requests go straight from the device to each provider (all but OpenCode allow browser CORS;
+// OpenCode only works inside the Android app).
 // In the Android app, the phone also serves a read-only answer viewer to a computer on its hotspot.
 
 const $ = s => document.querySelector(s);
@@ -11,12 +12,15 @@ const PROVIDERS = {
   openai:    { name: "GPT",      keyHint: "sk-…" },
   gemini:    { name: "Gemini",   keyHint: "AIza…" },
   deepseek:  { name: "DeepSeek", keyHint: "sk-…" },
+  // DeepSeek through OpenCode's relay (opencode.ai console key, not an official DeepSeek key).
+  opencode:  { name: "DeepSeek (OpenCode)", keyHint: "OpenCode key" },
 };
 const DEFAULT_CFG = {
   anthropic: { on: true,  model: "claude-opus-5-5", effort: "medium", fast: false, code: true },
   openai:    { on: false, model: "gpt-6.1-terra",   effort: "medium" },
   gemini:    { on: false, model: "gemini-4-neon" },
   deepseek:  { on: false, model: "deepseek-flash" },
+  opencode:  { on: false, model: "deepseek-v4.1-flash" },
 };
 
 const DEFAULT_SYS = `你是台大「錯誤更正碼」課程的頂尖助教，在考試允許使用 AI 的最後 30 分鐘幫學生作答。目標是「快」而且「準」。你會收到一張題目卷照片、學生的個人參數，以及要回答的範圍。
@@ -308,7 +312,15 @@ async function* sse(resp) {
 async function httpErr(resp) {
   const t = await resp.text(); let m = t.slice(0, 300);
   try { const j = JSON.parse(t); m = (j.error && (j.error.message || j.error)) || (Array.isArray(j) && j[0].error && j[0].error.message) || m; } catch {}
-  const e = new Error(`HTTP ${resp.status}: ${typeof m === "string" ? m : JSON.stringify(m)}`); e.status = resp.status; return e;
+  m = typeof m === "string" ? m : JSON.stringify(m);
+  const e = new Error(`HTTP ${resp.status}: ${m}`); e.status = resp.status;
+  // Quota that retrying in a few seconds can't fix: a model with no free tier (Gemini reports
+  // "limit: 0"), or a daily quota that is used up.
+  if (resp.status === 429 && /limit:\s*0\b|PerDay|insufficient_quota|exceeded your current quota/i.test(t)) {
+    e.fatal = true;
+    if (/limit:\s*0\b/.test(t)) e.message = `HTTP 429：這個模型在你的方案沒有額度（limit 0）。免費層的 key 請把模型改成 gemini-4-hydrogen，或幫 key 的專案綁定 billing。原始訊息：${m}`;
+  }
+  return e;
 }
 
 // ======================= provider adapters =======================
@@ -366,6 +378,9 @@ const PROVIDER_RUN = {
 
   openai(o) { return openaiCompat(o, "https://api.openai.com/v1/chat/completions", "openai"); },
   deepseek(o) { return openaiCompat(o, "https://api.deepseek.com/chat/completions", "deepseek"); },
+  // OpenCode sends no CORS headers, so this works in the Android app (file:// page with
+  // universal access) but a normal browser blocks it.
+  opencode(o) { return openaiCompat(o, "https://opencode.ai/inference/openai/v1/chat/completions", "opencode"); },
 
   async gemini(o) {
     const parts = o.parts.map(p => ({ inline_data: { mime_type: p.mime, data: p.data } }));
@@ -404,12 +419,21 @@ async function openaiCompat(o, url, p) {
   content.push({ type: "text", text: o.text });
   const body = { model: o.cfg.model, stream: true, messages: [{ role: "system", content: o.system }, { role: "user", content }] };
   if (p === "openai" && o.cfg.effort) body.reasoning_effort = o.cfg.effort;
-  if (p === "deepseek") content.forEach(c => { if (c.image_url) delete c.image_url.detail; });
-  const resp = await fetch(url, {
-    method: "POST", signal: o.signal,
-    headers: { "content-type": "application/json", authorization: "Bearer " + keys.get(p) },
-    body: JSON.stringify(body),
-  });
+  if (p === "deepseek" || p === "opencode") content.forEach(c => { if (c.image_url) delete c.image_url.detail; });
+  let resp;
+  try {
+    resp = await fetch(url, {
+      method: "POST", signal: o.signal,
+      headers: { "content-type": "application/json", authorization: "Bearer " + keys.get(p) },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    // a CORS block looks like a dropped connection; don't burn the retries on it
+    if (p === "opencode" && !IS_APP && e.name === "TypeError") {
+      const x = new Error("OpenCode 不允許瀏覽器網頁直接呼叫（CORS），請改用 Android App"); x.fatal = true; throw x;
+    }
+    throw e;
+  }
   if (!resp.ok) throw await httpErr(resp);
   for await (const ev of sse(resp)) {
     if (ev.error) throw new Error(ev.error.message || "stream error");
@@ -460,6 +484,7 @@ function addGroup(title, photoIds, scope, provs, extra = {}) {
 // has been silent for too long, so nobody has to babysit the retry button.
 const STALL_MS = 100000, MAX_TRIES = 3;
 function transient(e) {
+  if (e.fatal) return false;
   if (e.stalled) return true;
   if (e.name === "TypeError") return true;                       // network dropped / connection reset
   return [408, 409, 425, 429, 500, 502, 503, 504, 529].includes(e.status) || /overloaded|rate.?limit|timeout|network/i.test(e.message || "");
@@ -495,7 +520,7 @@ async function start(g, r) {
         if (myRun !== r.runId) return;
         continue;
       }
-      r.status = "err"; r.err = e.message;
+      r.status = "err"; r.err = e.message; break;           // not retryable (bad key, no quota…)
     }
   }
   r.t1 = Date.now(); dirty(g);

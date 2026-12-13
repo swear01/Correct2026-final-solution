@@ -5,7 +5,7 @@
 - **純靜態網頁，沒有後端**：GitHub Pages 就能跑，可以「加到主畫面」當 App 用（PWA）。
 - **自帶 API key**：key 只存在你自己的瀏覽器，請求直接從裝置送到 AI 供應商。
 - **核對自己寫的答案**：前兩個小時不能用 AI，答案卷上已經寫了一部分。開放 AI 之後，切到「✍️ 我寫的答案」拍答案卷，App 會逐題比對你寫的和 AI 的答案，可能錯的排最上面，沒寫的直接附上 AI 答案讓你抄。
-- **多家 AI 交叉比對**：Claude / GPT / Gemini / DeepSeek 可以同時跑，每題自動並排，一致的是綠色、不一致的是黃色。
+- **多家 AI 交叉比對**：Claude / GPT / Gemini / DeepSeek（官方或 OpenCode 中轉）可以同時跑，每題自動並排，一致的是綠色、不一致的是黃色。
 - **手機拍照、電腦看答案**：Android App 會在手機上開一個只讀的網頁伺服器，電腦連上手機熱點、輸入 PIN 就能看答案。API key 只存在手機裡，不經過任何第三方。
 - 全部程式碼就是幾個小檔案（`index.html`、`app.js`、`render.js`、`viewer.*`，加上 Android 外殼），方便自己稽核。
 
@@ -34,6 +34,7 @@
 ### 考場狀況的處理
 
 - 網路斷線、API 過載（429/5xx）：自動重試 3 次，每次間隔 3 秒、6 秒。
+- 重試也不會好的錯誤（key 錯、模型在你的方案沒有額度、每日額度用完）：直接顯示錯誤，不重試，免得把免費額度浪費掉。
 - 某家 AI 卡住：超過 100 秒沒有任何輸出就中止重送，不會一直轉圈。
 - 歪斜、旋轉、陰影、手寫筆跡：prompt 已經要求以印刷的題目為準、忽略手寫。
 - 大張的 A3、橫拍：程式會自動切成兩塊重疊的圖片，小字比較清楚。
@@ -90,8 +91,9 @@
 |---|---|---|---|
 | **Claude** | `claude-opus-5-5` | 數學推導和證明穩；Fast mode 輸出快約 2.5 倍；可以開 Python 驗算數值題（density evolution、Zech table、有限體） | Fast mode 價格是兩倍 |
 | **GPT** | `gpt-6.1-terra` | OpenAI 文件寫它擅長快速的視覺推理；適合當第二意見 | 最難的題目可以改用 `gpt-6.3-astra`，但比較慢 |
-| **Gemini** | `gemini-4-neon` | 文件寫它是前沿等級、完成速度快 | 這版程式沒有設定思考深度 |
+| **Gemini** | `gemini-4-neon` | 文件寫它是前沿等級、完成速度快 | 這版程式沒有設定思考深度。**免費層不能用**（沒綁 billing 的 key 一定回 429 `limit: 0`），免費 key 請把模型改成 `gemini-4-hydrogen` |
 | **DeepSeek** | `deepseek-flash` | 便宜；V4.1 Flash 支援圖片 | 讀圖和難題的能力可能比較弱，建議只當額外參考 |
+| **DeepSeek (OpenCode)** | `deepseek-v4.1-flash` | 用 OpenCode console 的 key，不用官方 DeepSeek 帳號；支援圖片 | **只能在 Android App 用**：OpenCode 沒開 CORS，網頁版瀏覽器會擋。`deepseek-v4-pro` 比較強但不收圖片，`deepseek-v4.1-flash-free` 只限 OpenCode 自己的程式使用 |
 
 **建議設定**：Claude（主力）加一家（GPT 或 Gemini）交叉比對。兩家一致的題目可以直接抄，不一致的才需要花時間看。三家以上會更貴，畫面也比較亂，速度上的好處不大。
 
