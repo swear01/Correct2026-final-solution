@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="icon.svg">
+<title>考試 AI 助手（電腦）</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --fg:#e8e8ea; --mut:#9aa0aa; --acc:#4f8cff; --ok:#3ecf8e; --bad:#ff6b6b; --warn:#f5b942; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui,-apple-system,"Noto Sans TC",sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:#0b0d11; display:flex; align-items:stretch; border-bottom:1px solid #222; }
+  header button { background:none; border-radius:0; padding:12px 14px; color:var(--mut); }
+  header button.on { color:var(--fg); box-shadow:inset 0 -3px 0 var(--acc); }
+  header .sp { flex:1; display:flex; align-items:center; justify-content:flex-end; padding-right:6px; }
+  #timer { font-variant-numeric:tabular-nums; color:var(--warn); font-size:14px; }
+  #pcDot { font-size:12px; margin-right:8px; color:var(--mut); }
+  main { padding:4px 12px 60px; max-width:1100px; margin:auto; }
+  .card { background:var(--card); border-radius:12px; padding:12px; margin:10px 0; }
+  h2 { font-size:15px; margin:0 0 6px; }
+  label { display:block; color:var(--mut); font-size:13px; margin:8px 0 3px; }
+  input, textarea, select { width:100%; background:#0f1115; color:var(--fg); border:1px solid #2a2f3a; border-radius:8px; padding:8px; font:inherit; }
+  input[type=checkbox] { width:auto; margin-right:6px; }
+  button { background:#252a35; color:var(--fg); border:0; border-radius:8px; padding:9px 12px; font:inherit; cursor:pointer; }
+  button.pri { background:var(--acc); color:#fff; font-weight:600; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .row > * { flex:1; }
+  .mono { font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .muted { color:var(--mut); font-size:13px; }
+  .hidden { display:none !important; }
+  details summary { cursor:pointer; color:var(--mut); }
+  .prov { border-top:1px solid #2a2f3a; padding-top:8px; margin-top:8px; }
+  /* camera */
+  #camBox { position:relative; background:#000; border-radius:12px; overflow:hidden; aspect-ratio:3/4; max-height:68vh; margin:10px auto; }
+  #camBox video { width:100%; height:100%; object-fit:cover; }
+  #shutter { position:absolute; bottom:16px; left:50%; transform:translateX(-50%); width:76px; height:76px; border-radius:50%; background:#fff; border:5px solid #ffffff66; box-shadow:0 0 0 3px #000 inset; }
+  #shutter:active { transform:translateX(-50%) scale(.92); }
+  #flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .15s; }
+  #camMsg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; color:var(--mut); }
+  .thumbs { display:flex; flex-wrap:wrap; gap:6px; }
+  .thumb { position:relative; width:60px; height:80px; border-radius:6px; overflow:hidden; background:#000; }
+  .thumb img { width:100%; height:100%; object-fit:cover; }
+  .thumb .pdf { display:flex; align-items:center; justify-content:center; height:100%; font-size:12px; }
+  .thumb button { position:absolute; top:1px; right:1px; padding:0 5px; background:#000a; font-size:12px; }
+  .thumb span { position:absolute; bottom:2px; left:3px; font-size:11px; background:#000a; padding:0 4px; border-radius:4px; }
+  .params td { padding:1px 10px 1px 0; }
+  /* answers */
+  table.cmp { width:100%; border-collapse:collapse; font-size:15px; }
+  table.cmp th, table.cmp td { border-bottom:1px solid #2a2f3a; padding:6px 4px; vertical-align:top; text-align:left; white-space:pre-wrap; word-break:break-word; }
+  table.cmp th { color:var(--mut); font-weight:500; font-size:13px; }
+  table.cmp td.q { font-weight:700; color:var(--acc); width:2.6em; }
+  tr.agree td.q { color:var(--ok); }
+  tr.differ td.q { color:var(--warn); }
+  tr.differ { background:#f5b94211; }
+  td .conf { color:var(--mut); font-size:11px; }
+  .st { display:inline-block; font-size:12px; padding:1px 8px; border-radius:99px; background:#252a35; margin:2px 2px 2px 0; }
+  .st.run { color:var(--warn); } .st.done { color:var(--ok); } .st.err { color:var(--bad); }
+  .raw { white-space:pre-wrap; word-break:break-word; font-size:13px; max-height:60vh; overflow:auto; background:#0f1115; border-radius:8px; padding:8px; }
+  .gthumb { width:44px; height:58px; object-fit:cover; border-radius:4px; flex:none !important; }
+  @media (min-width:900px) { #answersGrid { columns:2; column-gap:12px; } #answersGrid .card { break-inside:avoid; margin-top:0; } }
+</style>
+<style>
+  #pinBox { max-width:340px; margin:18vh auto; text-align:center; }
+  #pin { font-size:32px; letter-spacing:8px; text-align:center; }
+  .bigParams td { font-size:17px; }
+</style>
+</head>
+<body>
+<header>
+  <button class="on">📝 答案（電腦）</button>
+  <div class="sp"><span id="conn" class="muted"></span></div>
+</header>
+<main>
+  <section id="pinBox" class="card">
+    <h2>輸入手機上顯示的 PIN</h2>
+    <input id="pin" inputmode="numeric" maxlength="6" autocomplete="off" autofocus>
+    <div id="pinErr" style="color:var(--bad);margin-top:8px"></div>
+  </section>
+  <section id="main" class="hidden">
+    <div class="card"><table class="params mono bigParams" id="paramTable"></table><div id="summary" class="muted"></div></div>
+    <div id="answersGrid"></div>
+    <div id="noAns" class="muted" style="text-align:center;padding:30px">還沒有答案。在手機上拍題目，答案會自動出現在這裡。</div>
+    <div class="card">
+      <div class="row">
+        <input id="askText" placeholder="追問（在手機上執行，附上全部照片）：例如「99 題用程式重算」" style="flex:4">
+        <button id="btnAsk" style="flex:1">送出</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="render.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

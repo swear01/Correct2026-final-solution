@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://api.deepseek.com https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://api.deepseek.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0f1115">
 <link rel="manifest" href="manifest.webmanifest">
@@ -18,7 +18,7 @@
   header button.on { color:var(--fg); box-shadow:inset 0 -3px 0 var(--acc); }
   header .sp { flex:1; display:flex; align-items:center; justify-content:flex-end; padding-right:6px; }
   #timer { font-variant-numeric:tabular-nums; color:var(--warn); font-size:14px; }
-  #syncDot { font-size:12px; margin-right:8px; color:var(--mut); }
+  #pcDot { font-size:12px; margin-right:8px; color:var(--mut); }
   main { padding:4px 12px 60px; max-width:1100px; margin:auto; }
   .card { background:var(--card); border-radius:12px; padding:12px; margin:10px 0; }
   h2 { font-size:15px; margin:0 0 6px; }
@@ -68,7 +68,7 @@
 <header>
   <button data-tab="shoot" class="on">📷 拍照</button>
   <button data-tab="answers">📝 答案 <span id="ansCount"></span></button>
-  <div class="sp"><span id="syncDot"></span><span id="timer"></span></div>
+  <div class="sp"><span id="pcDot"></span><span id="timer"></span></div>
   <button data-tab="settings">⚙️</button>
 </header>
 <main>
@@ -94,6 +94,7 @@
 
 <!-- ===================== 答案 ===================== -->
 <section id="tab-answers" class="hidden">
+  <div class="card hidden" id="pcLink"></div>
   <div class="card">
     <div class="row">
       <div style="flex:2"><label>學號（第 3–7 題在本機計算）</label><input id="sid" class="mono" placeholder="B12901234" autocapitalize="characters" autocomplete="off"></div>
@@ -119,20 +120,8 @@
     <div id="provBox"></div>
     <label style="margin-top:12px"><input type="checkbox" id="splitOn">每張照片切成上下兩半送出（字更清楚、更準，建議開）</label>
     <label style="margin-top:12px"><input type="checkbox" id="rememberKeys">在這台裝置記住 keys（關掉 = 關閉分頁就清掉）</label>
+    <div id="originWarn" class="hidden" style="color:var(--warn);font-size:13px;margin-top:8px">⚠️ 這個網址在 github.io 上，你在同網域的其他 GitHub Pages 網頁也讀得到這裡存的 key。網頁版建議只用來練習，考試請用 Android App（key 只存在 App 裡）。</div>
     <button id="btnForget" style="margin-top:6px">🗑 清除這台裝置的所有 keys</button>
-  </div>
-
-  <div class="card">
-    <h2>手機拍照 → 電腦看答案（選用）</h2>
-    <div class="muted">用你自己的 <b>私人</b> GitHub repo 當中繼站：手機上傳照片，電腦每 2 秒拉一次，拉到就作答。兩台裝置填一樣的 repo 和房間名稱。Token 請用 fine-grained token，只授權這一個 repo 的 Contents 讀寫，期限設短。</div>
-    <label><input type="checkbox" id="syncOn">啟用同步</label>
-    <div class="row">
-      <div><label>私人 repo（owner/name）</label><input id="syncRepo" class="mono" placeholder="yourname/exam-sync"></div>
-      <div><label>房間名稱（每次考試換一個）</label><input id="syncRoom" class="mono"></div>
-    </div>
-    <label>GitHub token</label><input id="ghToken" type="password" class="mono" placeholder="github_pat_…" autocomplete="off">
-    <label><input type="checkbox" id="autoAnswer">這台裝置負責作答（電腦勾、只拍照的手機不勾）</label>
-    <div class="row" style="margin-top:6px"><button id="btnSyncTest">測試同步</button><span id="syncOut" class="muted" style="flex:2"></span></div>
   </div>
 
   <div class="card">
@@ -156,6 +145,7 @@
   <div class="muted" style="text-align:center">開源：可以自己稽核所有程式碼。沒有後端、沒有追蹤。</div>
 </section>
 </main>
+<script src="render.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

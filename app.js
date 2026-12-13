@@ -1,7 +1,7 @@
 "use strict";
 // 考試 AI 助手 — a static page with no backend. API keys stay in this browser and
 // requests go straight from the device to each provider (all four allow browser CORS).
-// Optional phone→computer photo sync goes through the user's own private GitHub repo.
+// In the Android app, the phone also serves a read-only answer viewer to a computer on its hotspot.
 
 const $ = s => document.querySelector(s);
 
@@ -42,15 +42,19 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem("eai_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("eai_" + k, JSON.stringify(v)); } catch {} },
 };
+const IS_APP = !!(window.AndroidBridge && window.AndroidBridge.publish);
+const SHARED_ORIGIN = /\.github\.io$/.test(location.hostname);
 // secrets: localStorage when "remember" is on, otherwise sessionStorage only
 const keys = {
-  remember() { return store.get("rememberKeys", true); },
+  // On *.github.io every Pages site of the same user shares this origin (and its storage),
+  // so don't persist keys there unless the user opts in.
+  remember() { return store.get("rememberKeys", !SHARED_ORIGIN); },
   get(p) { return localStorage.getItem("eai_key_" + p) || sessionStorage.getItem("eai_key_" + p) || ""; },
   set(p, v) {
     localStorage.removeItem("eai_key_" + p); sessionStorage.removeItem("eai_key_" + p);
     if (v) (this.remember() ? localStorage : sessionStorage).setItem("eai_key_" + p, v);
   },
-  all() { return [...Object.keys(PROVIDERS), "github"]; },
+  all() { return Object.keys(PROVIDERS); },
   forgetAll() { for (const p of this.all()) { localStorage.removeItem("eai_key_" + p); sessionStorage.removeItem("eai_key_" + p); } },
 };
 // photos: IndexedDB (localStorage is too small for images)
@@ -79,8 +83,6 @@ const idb = {
 
 let cfg = (() => { const s = store.get("cfg", {}), c = {}; for (const p in DEFAULT_CFG) c[p] = { ...DEFAULT_CFG[p], ...(s[p] || {}) }; return c; })();
 const saveCfg = () => store.set("cfg", cfg);
-let sync = { on: false, repo: "", room: "exam-" + new Date().toISOString().slice(0, 10), autoAnswer: true, ...store.get("sync", {}) };
-const saveSync = () => store.set("sync", sync);
 
 // ======================= tabs =======================
 document.querySelectorAll("header [data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
@@ -144,25 +146,7 @@ function initSettings() {
   $("#sysPrompt").value = store.get("sysPrompt", DEFAULT_SYS);
   $("#sysPrompt").oninput = () => store.set("sysPrompt", $("#sysPrompt").value);
   $("#btnResetSys").onclick = () => { $("#sysPrompt").value = DEFAULT_SYS; store.set("sysPrompt", DEFAULT_SYS); };
-  // sync
-  $("#syncOn").checked = sync.on; $("#syncRepo").value = sync.repo; $("#syncRoom").value = sync.room; $("#autoAnswer").checked = sync.autoAnswer;
-  $("#ghToken").value = keys.get("github");
-  $("#syncOn").onchange = () => { sync.on = $("#syncOn").checked; saveSync(); syncKick(); };
-  $("#syncRepo").oninput = () => { sync.repo = $("#syncRepo").value.trim(); saveSync(); };
-  $("#syncRoom").oninput = () => { sync.room = $("#syncRoom").value.trim().replace(/[^\w.-]/g, "-"); saveSync(); };
-  $("#autoAnswer").onchange = () => { sync.autoAnswer = $("#autoAnswer").checked; saveSync(); };
-  $("#ghToken").oninput = () => keys.set("github", $("#ghToken").value.trim());
-  $("#btnSyncTest").onclick = async () => {
-    const out = $("#syncOut"); out.textContent = "測試中…";
-    try {
-      const r = await gh(`/repos/${sync.repo}`);
-      if (!r.ok) throw await httpErr(r);
-      const j = await r.json();
-      if (!j.private) { out.textContent = "⚠️ 這個 repo 是公開的！考卷照片會被所有人看到，請改用私人 repo。"; return; }
-      if (!j.permissions || !j.permissions.push) { out.textContent = "❌ token 沒有寫入權限"; return; }
-      out.textContent = "✅ 私人 repo，可以讀寫";
-    } catch (e) { out.textContent = "❌ " + e.message; }
-  };
+  $("#originWarn").classList.toggle("hidden", !SHARED_ORIGIN);
 }
 
 // ======================= personal parameters =======================
@@ -186,7 +170,7 @@ function renderParams() {
     <tr><td>5 b</td><td><b>${p.b}</b></td><td>6 c</td><td><b>${p.c}</b></td></tr>
     <tr><td>7 d</td><td><b>${p.d}</b></td><td colspan=2 class="muted">用計算機再驗一次 N</td></tr>`;
 }
-$("#sid").addEventListener("input", renderParams);
+$("#sid").addEventListener("input", () => { renderParams(); markPublish(); });
 
 // ======================= camera =======================
 let stream = null, facing = "environment", imageCapture = null;
@@ -232,11 +216,10 @@ async function addPhoto(fileOrBlob, src, id) {
     if (fileOrBlob.type === "application/pdf") item = { kind: "pdf", mime: "application/pdf", data: await blobToB64(fileOrBlob) };
     else item = { kind: "image", mime: "image/jpeg", ...(await shrink(fileOrBlob, 4000)) };
     item.id = id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    item.src = src; item.uploaded = src === "remote";
+    item.src = src;
     photos.push(item); idb.put(item).catch(() => {});
     renderThumbs();
-    if (src === "local" && sync.on) uploadQueue.push(item), syncKick();
-    if (sync.autoAnswer || !sync.on) answerPhoto(item);
+    answerPhoto(item);
     return item;
   } catch (err) { alert("讀取失敗：" + err); }
 }
@@ -274,8 +257,7 @@ function renderThumbs() {
   const box = $("#thumbs"); box.innerHTML = "";
   photos.forEach((im, i) => {
     const d = document.createElement("div"); d.className = "thumb";
-    const up = sync.on && im.src === "local" ? (im.uploaded ? " ☁️" : " ⏳") : "";
-    d.innerHTML = (im.kind === "pdf" ? `<div class="pdf">PDF</div>` : `<img src="${im.thumb}">`) + `<span>${i + 1}${up}</span><button>✕</button>`;
+    d.innerHTML = (im.kind === "pdf" ? `<div class="pdf">PDF</div>` : `<img src="${im.thumb}">`) + `<span>${i + 1}</span><button>✕</button>`;
     d.querySelector("button").onclick = e => { e.stopPropagation(); if (!confirm("刪除這張照片？")) return; photos = photos.filter(x => x !== im); idb.del(im.id).catch(() => {}); renderThumbs(); };
     if (im.kind === "image") d.onclick = () => preview(im);
     box.appendChild(d);
@@ -526,82 +508,50 @@ async function makeTiles(item, maxEdge) {
   });
 }
 
-// ---------- parsing & comparison ----------
-function parseAnswers(text) {
-  const out = new Map();
-  const re = /^\s*#{2,4}\s*(?:第\s*)?(\d+)[^\n]*\n([\s\S]*?)(?=^\s*#{2,4}\s*(?:第\s*)?\d+|(?![\s\S]))/gm;
-  let m;
-  while ((m = re.exec(text || ""))) {
-    const body = m[2];
-    const am = body.match(/答案\s*[:：]\s*([\s\S]*?)(?=\n\s*(?:\*\*)?信心\s*[:：]|\n\s*註\s*[:：]|(?![\s\S]))/);
-    const cm = body.match(/信心\s*[:：]\s*\**\s*([高中低])/);
-    const nm = body.match(/註\s*[:：][^\n]*/);
-    out.set(+m[1], { ans: (am ? am[1] : body).trim(), conf: cm ? cm[1] : "", note: nm ? nm[0] : "" });
-  }
-  return out;
-}
-const norm = s => s.replace(/\*\*/g, "").replace(/[\s$]/g, "").replace(/[，、；;]/g, ",").replace(/（/g, "(").replace(/）/g, ")").replace(/×/g, "*").toLowerCase();
-
 // ---------- rendering ----------
 const pending = new Set();
 function dirty(g) { pending.add(g); }
 setInterval(() => {
-  if (pending.size) { for (const g of pending) renderGroup(g); pending.clear(); saveGroups(); updateCount(); }
+  if (pending.size) { for (const g of pending) renderGroup(g); pending.clear(); saveGroups(); updateCount(); markPublish(); }
+  publish();
   tick();
 }, 250);
 setInterval(() => groups.forEach(g => g.runs.some(r => r.status === "run") && dirty(g)), 1000);
 
-function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+const esc = ER.esc;
 function renderAnswers() {
   const box = $("#answersGrid"); box.innerHTML = "";
   for (const g of [...groups].reverse()) { const el = document.createElement("div"); el.className = "card"; el.id = "g" + g.id; box.appendChild(el); renderGroup(g); }
   $("#noAns").classList.toggle("hidden", groups.length > 0);
-  updateCount();
+  updateCount(); markPublish();
 }
 function updateCount() {
   const run = groups.filter(g => g.runs.some(r => r.status === "run")).length;
   $("#ansCount").textContent = groups.length ? (run ? `${run}⏳` : `${groups.length}`) : "";
 }
+// Plain snapshot of a group: what both the phone and the computer viewer render.
+function snap(g) {
+  const ph = g.photoIds.length === 1 && photos.find(p => p.id === g.photoIds[0]);
+  return {
+    id: g.id, title: g.title, thumb: ph && ph.thumb,
+    runs: g.runs.map(r => ({
+      name: PROVIDERS[r.p].name, status: r.status, text: r.text || "", think: (r.think || "").slice(-200),
+      err: r.err, note: r.note, secs: Math.round(((r.t1 || Date.now()) - (r.t0 || Date.now())) / 1000),
+    })),
+  };
+}
 function renderGroup(g) {
   const el = document.getElementById("g" + g.id); if (!el) return;
   const openRaw = [...el.querySelectorAll("details[open]")].map(d => d.dataset.p);
-  const parsed = g.runs.map(r => parseAnswers(r.text));
-  const qs = [...new Set(parsed.flatMap(m => [...m.keys()]))].sort((a, b) => a - b);
-  const multi = g.runs.length > 1;
-  let rows = "";
-  for (const q of qs) {
-    const cells = parsed.map(m => m.get(q));
-    const vals = cells.filter(Boolean).map(c => norm(c.ans));
-    const agree = vals.length > 1 && vals.every(v => v === vals[0]);
-    const cls = !multi ? "" : agree && vals.length === g.runs.length ? "agree" : vals.length > 1 && !agree ? "differ" : "";
-    rows += `<tr class="${cls}"><td class="q">${q}</td>` + cells.map(c => c
-      ? `<td>${esc(c.ans)}${c.conf ? ` <span class="conf">${esc(c.conf)}</span>` : ""}${c.note ? `<div class="conf">${esc(c.note)}</div>` : ""}</td>`
-      : `<td class="muted">…</td>`).join("") + `</tr>`;
-  }
-  const status = g.runs.map(r => {
-    const s = Math.round(((r.t1 || Date.now()) - (r.t0 || Date.now())) / 1000);
-    return `<span class="st ${r.status}">${PROVIDERS[r.p].name} ${r.status === "run" ? "⏳" : r.status === "done" ? "✓" : "✗"} ${s}s</span>`;
-  }).join("");
-  const notes = g.runs.filter(r => r.status === "run" && r.note).map(r => `<div style="color:var(--warn);font-size:13px">${PROVIDERS[r.p].name}：${esc(r.note)}</div>`).join("");
-  const errs = g.runs.filter(r => r.err).map(r => `<div style="color:var(--bad);font-size:13px">${PROVIDERS[r.p].name}：${esc(r.err)}</div>`).join("");
-  const thinking = g.runs.filter(r => r.status === "run" && !r.text && r.think).map(r =>
-    `<div class="muted" style="font-size:12px">${PROVIDERS[r.p].name} 思考中…${esc(r.think.slice(-120))}</div>`).join("");
-  const ph = g.photoIds.length === 1 && photos.find(p => p.id === g.photoIds[0]);
-  el.innerHTML = `
-    <div class="row">
-      ${ph && ph.thumb ? `<img class="gthumb" src="${ph.thumb}">` : ""}
-      <div style="flex:3"><h2>${esc(g.title)}</h2><div>${status}</div></div>
-      <button data-a="copy" style="flex:none" title="複製">📋</button><button data-a="retry" style="flex:none" title="重送">🔁</button>
-    </div>${notes}${errs}${thinking}
-    ${qs.length ? `<table class="cmp"><tr><th>#</th>${multi ? g.runs.map(r => `<th>${PROVIDERS[r.p].name}</th>`).join("") : "<th>答案</th>"}</tr>${rows}</table>` : ""}
-    ${g.runs.map(r => `<details data-p="${r.p}" ${openRaw.includes(r.p) ? "open" : ""}><summary>${PROVIDERS[r.p].name} 原文</summary><div class="raw">${esc(r.text || r.think)}</div></details>`).join("")}`;
+  el.innerHTML = ER.groupHTML(snap(g), openRaw);
   el.querySelector('[data-a="copy"]').onclick = () => copy(g.runs.map(r => `【${PROVIDERS[r.p].name}】\n${r.text}`).join("\n\n"));
-  el.querySelector('[data-a="retry"]').onclick = () => {
-    const provs = enabledProviders();
-    g.runs.forEach(r => { r.runId = (r.runId || 0) + 1; r.ctrl && r.ctrl.abort(); });
-    g.runs = (provs.length ? provs : g.runs.map(r => r.p)).map(p => ({ p }));
-    g.runs.forEach(r => start(g, r));
-  };
+  el.querySelector('[data-a="retry"]').onclick = () => retryGroup(g);
+}
+function retryGroup(g) {
+  const provs = enabledProviders();
+  g.runs.forEach(r => { r.runId = (r.runId || 0) + 1; r.ctrl && r.ctrl.abort(); });
+  g.runs = (provs.length ? provs : g.runs.map(r => r.p)).map(p => ({ p }));
+  g.runs.forEach(r => start(g, r));
 }
 function copy(t) {
   if (window.AndroidBridge && AndroidBridge.copy) return AndroidBridge.copy(t);
@@ -617,62 +567,41 @@ function debounce(fn, ms) { let t; return () => { clearTimeout(t); t = setTimeou
 $("#btnClearAll").onclick = async () => {
   if (!confirm("清除這台裝置上的所有照片與答案？（API keys 不會清）")) return;
   groups.forEach(g => g.runs.forEach(r => r.ctrl && r.ctrl.abort()));
-  groups = []; photos = []; seen.clear(); store.set("groups", []); await idb.clear().catch(() => {});
+  groups = []; photos = []; store.set("groups", []); await idb.clear().catch(() => {});
   renderThumbs(); renderAnswers();
 };
 
-// ======================= phone → computer sync (private GitHub repo) =======================
-const uploadQueue = [];
-const seen = new Set();
-let syncBusy = false, pollTimer = null, syncState = "";
-function gh(path, opts = {}) {
-  return fetch("https://api.github.com" + path, {
-    cache: "no-store", ...opts,
-    headers: { authorization: "Bearer " + keys.get("github"), accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", ...(opts.headers || {}) },
-  });
+// ======================= computer viewer (Android app only) =======================
+// The app's Java side runs a tiny HTTP server on the phone (port 8080). A computer on the
+// phone's hotspot opens http://<phone-ip>:8080, types the 6-digit PIN, and sees these same
+// answer cards. API keys never leave the phone; the computer only gets the answers.
+let lastPublish = 0, publishDirty = true;
+function markPublish() { publishDirty = true; }
+function publish() {
+  if (!IS_APP) return;
+  const running = groups.some(g => g.runs.some(r => r.status === "run"));
+  if (!publishDirty && !(running && Date.now() - lastPublish > 1000)) return;
+  publishDirty = false; lastPublish = Date.now();
+  const p = computeParams($("#sid").value);
+  try { AndroidBridge.publish(JSON.stringify({ params: p, groups: [...groups].reverse().map(snap), photos: photos.length })); } catch {}
 }
-const roomPath = () => `/repos/${sync.repo}/contents/${encodeURIComponent(sync.room)}`;
-function setSync(s) { syncState = s; $("#syncDot").textContent = sync.on ? s : ""; }
-async function syncKick() {
-  if (!sync.on || !sync.repo || !keys.get("github")) { setSync(""); return; }
-  if (syncBusy) return; syncBusy = true;
-  try {
-    while (uploadQueue.length) {
-      const it = uploadQueue[0];
-      setSync(`☁️↑${uploadQueue.length}`);
-      let ok = false;
-      for (let i = 0; i < 4 && !ok; i++) {
-        const ext = it.kind === "pdf" ? "pdf" : "jpg";
-        const r = await gh(`${roomPath()}/${it.id}.${ext}`, { method: "PUT", body: JSON.stringify({ message: "photo", content: it.data }) });
-        if (r.ok || r.status === 422) ok = true; // 422 = already exists
-        else if (r.status === 409) await new Promise(s => setTimeout(s, 400 * (i + 1)));
-        else throw await httpErr(r);
-      }
-      if (!ok) throw new Error("上傳衝突，稍後重試");
-      it.uploaded = true; seen.add(it.id); idb.put(it).catch(() => {}); uploadQueue.shift(); renderThumbs();
-    }
-    if (sync.autoAnswer) await pollOnce();
-    setSync("☁️✓");
-  } catch (e) { setSync("☁️✗"); console.warn(e); $("#syncDot").title = e.message; }
-  finally { syncBusy = false; }
+// commands typed on the computer (retry a card, ask a follow-up) arrive here
+window.remoteCmd = json => {
+  let c; try { c = JSON.parse(json); } catch { return; }
+  if (c.action === "retry") { const g = groups.find(x => x.id === c.id); if (g) retryGroup(g); }
+  if (c.action === "ask" && c.text) { $("#askText").value = String(c.text).slice(0, 2000); $("#btnAsk").click(); }
+};
+function renderServerInfo() {
+  if (!IS_APP) return;
+  let info; try { info = JSON.parse(AndroidBridge.serverInfo()); } catch { return; }
+  const box = $("#pcLink"); box.classList.remove("hidden");
+  const urls = info.ips.length ? info.ips.map(ip => `http://${ip}:${info.port}`).join("<br>") : "（先開手機熱點，再看這裡）";
+  const seen = info.lastSeenMs >= 0 && info.lastSeenMs < 5000;
+  box.innerHTML = `<div class="row"><div style="flex:3">💻 電腦連手機熱點後打開<br><b class="mono">${urls}</b></div>
+    <div style="flex:1;text-align:right">PIN<br><b class="mono" style="font-size:22px">${info.pin}</b></div></div>
+    <div class="muted">${seen ? "✅ 電腦已連線" : "電腦尚未連線"}</div>`;
+  $("#pcDot").textContent = seen ? "💻✓" : "";
 }
-async function pollOnce() {
-  const r = await gh(roomPath());
-  if (r.status === 404) return; // room is empty so far
-  if (!r.ok) throw await httpErr(r);
-  const list = await r.json();
-  for (const f of list.sort((a, b) => a.name.localeCompare(b.name))) {
-    const id = f.name.replace(/\.(jpg|pdf)$/, "");
-    if (seen.has(id) || photos.some(p => p.id === id)) { seen.add(id); continue; }
-    seen.add(id);
-    const raw = await gh(`${roomPath()}/${encodeURIComponent(f.name)}`, { headers: { accept: "application/vnd.github.raw" } });
-    if (!raw.ok) { seen.delete(id); continue; }
-    const blob = await raw.blob();
-    await addPhoto(new Blob([blob], { type: f.name.endsWith(".pdf") ? "application/pdf" : "image/jpeg" }), "remote", id);
-    toast("📥 收到新照片");
-  }
-}
-function startPolling() { clearInterval(pollTimer); pollTimer = setInterval(() => { if (sync.on && (sync.autoAnswer || uploadQueue.length)) syncKick(); }, 2000); }
 
 // ======================= timer / misc =======================
 function tick() {
@@ -687,9 +616,8 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 (async function init() {
   initSettings(); renderParams(); tick();
   try { photos = (await idb.all()).sort((a, b) => a.id.localeCompare(b.id)); } catch {}
-  photos.forEach(p => { seen.add(p.id); if (p.src === "local" && !p.uploaded && sync.on) uploadQueue.push(p); });
   renderThumbs(); renderAnswers();
-  startPolling(); syncKick();
+  if (IS_APP) { renderServerInfo(); setInterval(renderServerInfo, 2000); }
   navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {});
   const t = store.get("tab", "shoot");
   showTab(t === "settings" ? "shoot" : t);

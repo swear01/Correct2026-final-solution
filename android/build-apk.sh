@@ -8,7 +8,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd); SDK=${ANDROID_HOME:-/opt/android-sdk}
 BT=$SDK/build-tools/35.0.0; JAR=$SDK/platforms/android-35/android.jar
 OUT=$(mktemp -d); M=$ROOT/android/app/src/main
 mkdir -p "$OUT/assets" "$OUT/classes" "$OUT/dex"
-cp "$ROOT"/{index.html,app.js,icon.svg,manifest.webmanifest} "$OUT/assets/"
+cp "$ROOT"/{index.html,render.js,app.js,viewer.html,viewer.js,icon.svg,manifest.webmanifest} "$OUT/assets/"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$JAR" --manifest "$M/AndroidManifest.xml" -A "$OUT/assets" \
   --min-sdk-version 26 --target-sdk-version 35 --version-code "${VERSION_CODE:-1}" --version-name "${VERSION_NAME:-1.0}"
 javac --release 17 -cp "$JAR" -d "$OUT/classes" "$M"/java/tw/ecc/examai/*.java

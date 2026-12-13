@@ -26,6 +26,7 @@ public class MainActivity extends Activity {
     private Uri photoUri;
     private WebChromeClient.FileChooserParams pendingParams;
     private android.webkit.PermissionRequest pendingPerm;
+    private LocalServer server;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -40,6 +41,10 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         s.setAllowUniversalAccessFromFileURLs(true); // lets the local page call api.anthropic.com
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+        // read-only answer viewer for a computer on this phone's hotspot (http://<phone-ip>:8080)
+        server = new LocalServer(this, cmd -> runOnUiThread(() ->
+            web.evaluateJavascript("window.remoteCmd && window.remoteCmd(" + org.json.JSONObject.quote(cmd) + ")", null)));
+        server.start();
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(android.webkit.PermissionRequest req) {
                 // in-page camera (getUserMedia) for the shutter button
@@ -110,11 +115,15 @@ public class MainActivity extends Activity {
         pending.onReceiveValue(out); pending = null;
     }
 
+    @Override protected void onDestroy() { if (server != null) server.stop(); super.onDestroy(); }
+
     @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
 
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
 
     class Bridge {
+        @JavascriptInterface public void publish(String json) { if (server != null) server.publish(json); }
+        @JavascriptInterface public String serverInfo() { return server != null ? server.infoJson() : "{}"; }
         @JavascriptInterface public void copy(String t) {
             runOnUiThread(() -> {
                 ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("answers", t));
