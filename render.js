@@ -67,8 +67,38 @@ const ER = (() => {
     const key = el => { const tr = el.closest("tr"), q = tr && tr.querySelector("td.q"); return (q ? q.textContent : "") + "#" + [...(tr || box).querySelectorAll(".rx")].indexOf(el); };
     const pos = new Map([...box.querySelectorAll(".rx")].filter(el => el.scrollLeft).map(el => [key(el), el.scrollLeft]));
     box.dataset.html = html; box.innerHTML = html;
+    fit(box);
     if (pos.size) box.querySelectorAll(".rx").forEach(el => { const x = pos.get(key(el)); if (x) el.scrollLeft = x; });
     return true;
+  }
+  // An answer (wide LaTeX, a table) a little too wide is shrunk to fit, down to 55%; wider ones scroll.
+  function fit(box) {
+    box.querySelectorAll(".rx").forEach(el => {
+      el.style.zoom = "";
+      const w = el.clientWidth, sw = el.scrollWidth;
+      if (w && sw > w + 1) el.style.zoom = Math.max(0.55, w / sw).toFixed(3);
+    });
+  }
+  let fitT; addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeout(() => document.querySelectorAll("#answersGrid").forEach(fit), 150); });
+
+  // An answer listing ≥3 edges like "00→10: 5" (trellis branches, state diagrams) gets a drawing:
+  // from-states on the left, to-states on the right, the value on each edge near its start, and
+  // "state 10 = −4" values next to the right-hand states.
+  function edgeFig(text) {
+    const t = String(text || "").replace(/−/g, "-"), edges = [];
+    for (const m of t.matchAll(/(\w+)\s*→\s*(\w+)\s*[:：]\s*(-?\d+(?:\.\d+)?)/g)) edges.push(m.slice(1, 4));
+    if (edges.length < 3) return "";
+    const L = [...new Set(edges.map(e => e[0]))].sort(), R = [...new Set(edges.map(e => e[1]))].sort();
+    const val = new Map([...t.matchAll(/state\s*(\w+)\s*=\s*(-?\d+(?:\.\d+)?)/gi)].map(m => [m[1], m[2]]));
+    const all = [...new Set([...L, ...R])].sort(), n = all.length, H = 44 * n + 6, y = k => 24 + 44 * all.indexOf(k);
+    const x0 = 44, x1 = 276, sub = v => esc(v).replace(/-/g, "−");
+    const lines = edges.map(([a, b, w]) => {
+      const ya = y(a), yb = y(b), lx = x0 + (x1 - x0) * 0.2, ly = ya + (yb - ya) * 0.2;
+      return `<line x1="${x0}" y1="${ya}" x2="${x1}" y2="${yb}"/><text x="${lx}" y="${ly - 3}" class="w">${sub(w)}</text>`;
+    }).join("");
+    const nodes = all.map(k => (L.includes(k) ? `<circle cx="${x0}" cy="${y(k)}" r="4"/><text x="${x0 - 8}" y="${y(k) + 4}" text-anchor="end">${esc(k)}</text>` : "") +
+      (R.includes(k) ? `<circle cx="${x1}" cy="${y(k)}" r="4"/><text x="${x1 + 8}" y="${y(k) + 4}">${esc(k)}${val.has(k) ? ` <tspan class="v">${sub(val.get(k))}</tspan>` : ""}</text>` : "")).join("");
+    return `<svg class="efig" viewBox="0 0 340 ${H}" width="340" height="${H}">${lines}${nodes}</svg>`;
   }
 
   function parseAnswers(text) {
@@ -119,8 +149,8 @@ const ER = (() => {
     const tint = r => r.unclear || r.conf === "低" ? " c-lo" : r.conf === "中" ? " c-mid" : "";
     // only questions with an answer; what the student wrote is not shown, a wrong one turns the answer red
     const list = s.rows.filter(r => r.ans || r.copy);
-    const rows = list.map(r => `<tr class="${r.unclear ? "unclear" : ""}${tint(r)}${r.verdict === "bad" ? " wrong" : ""}${/\n\s*\|/.test(r.copy || r.ans) ? " wide" : ""}"><td class="q">${r.q}</td><td>` +
-      (r.copy ? `<div class="copy rx">${rich(r.copy)}</div>` : r.ans ? `<div class="ans rx">${rich(r.ans)}</div>` : "…") +
+    const rows = list.map(r => `<tr class="${r.unclear ? "unclear" : ""}${tint(r)}${r.verdict === "bad" ? " wrong" : ""}${/\n\s*\||\$\$[^$]{150,}\$\$/.test(r.copy || r.ans) ? " wide" : ""}"><td class="q">${r.q}</td><td>` +
+      (r.copy ? `<div class="copy rx">${rich(r.copy)}</div>` : r.ans ? `<div class="ans rx">${rich(r.ans)}</div>${edgeFig(r.ans)}` : "…") +
 (r.note ? `<div class="conf">${esc(r.note)}</div>` : "") + `</td></tr>`).join("");
     // photos the AI could not read: retake these first
     const missing = (s.missing || []).length ? `<div class="retake">📷 沒拍到 題目卷 第 ${s.missing.join("、")} 頁</div>` : "";
@@ -134,5 +164,5 @@ const ER = (() => {
   // tap a drawing to see it full screen
   if (typeof document !== "undefined") document.addEventListener("click", e => { if (e.target.matches && e.target.matches("img.fig")) e.target.classList.toggle("zoom"); });
 
-  return { esc, plain, rich, parseAnswers, norm, same, BLANK, boardHTML, swap };
+  return { esc, plain, rich, parseAnswers, norm, same, BLANK, boardHTML, swap, edgeFig };
 })();
