@@ -60,12 +60,14 @@ const SHEET_SYS = `你是精準的手寫辨識員。照片是學生已經寫了�
 
 // One quick call per photo: which kind of page, plus what other pages need from it.
 const TRIAGE_SYS = `你是考卷分類員。看這張照片，只輸出一個 JSON 物件，不要任何其他文字、不要 code block：
-{"type": "...", "questions": "...", "context": "...", "params": ...}
+{"type": "...", "page": "...", "retake": "...", "questions": "...", "context": "...", "params": ...}
 
 - type：
   "題目卷"：印刷的題目（就算有學生的計算草稿也算）。
   "答案卷"：專門作答的欄位、格子、表格，題目文字很少或沒有（可能有學生手寫的答案）。
   "題目卷+作答"：題目旁邊就是作答空間，而且學生已經在上面寫了答案。
+- page：考卷上印的頁碼（例如 "3"），看不到就 ""。
+- retake：這張要不要重拍。有題目或答案欄因為模糊、失焦、反光、太暗、被切掉、被手擋住而讀不出來，就寫簡短原因和位置（例如「下半部模糊」「右邊被切掉」）；整頁都讀得清楚就寫 ""。
 - questions：照片中看得到的題號範圍，例如 "1-12"。
 - context：作答「其他頁」會用到的全卷共用資訊，精簡照抄：符號定義、常數、題組共用的設定（例如「第 20–30 題都用這個 H 矩陣」）、作答格式規定。沒有就 ""。
 - params：這頁如果規定了怎麼用學號算個人參數（任何形式：乘法、mod、取位數、查表、雜湊、拼接…），寫成：
@@ -160,7 +162,6 @@ function renderProviders() {
       ${p === "gemini" ? `<label>端點</label><select data-k="endpoint">
         ${[["auto", "自動"], ["studio", "AI Studio"], ["vertex", "Vertex AI"]]
           .map(([v, t]) => `<option value="${v}" ${v === c.endpoint ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
-      <label><input type="checkbox" data-k="code" ${c.code ? "checked" : ""}>用程式驗算數值（${p === "anthropic" || p === "gemini" ? "雲端執行" : "手機上執行"}）</label>
       <div class="row" style="margin-top:6px"><button data-test>測試連線</button><span class="muted" data-out style="flex:2"></span></div>`;
     d.querySelector('[data-k="model"]').value = c.model;
     const keyIn = d.querySelector("[data-key]"); keyIn.value = keys.get(p);
@@ -183,6 +184,8 @@ function initSettings() {
   renderProviders();
   $("#btnForget").onclick = () => { if (confirm("清除這台裝置的所有 keys？")) { keys.forgetAll(); renderProviders(); } };
   for (const id of SETTINGS_FIELDS) { const el = $("#" + id); el.value = store.get(id, ""); el.addEventListener("input", () => store.set(id, el.value)); }
+  $("#useCode").checked = store.get("code", true);
+  $("#useCode").onchange = () => store.set("code", $("#useCode").checked);
   $("#sysPrompt").value = store.get("sysPrompt", DEFAULT_SYS);
   $("#sysPrompt").oninput = () => store.set("sysPrompt", $("#sysPrompt").value);
   $("#btnResetSys").onclick = () => { $("#sysPrompt").value = DEFAULT_SYS; store.set("sysPrompt", DEFAULT_SYS); };
@@ -379,7 +382,7 @@ function renderThumbs() {
   photos.forEach((im, i) => {
     const d = document.createElement("div"); d.className = "thumb";
     d.innerHTML = (im.kind === "pdf" ? `<div class="pdf">PDF</div>` : `<img src="${im.thumb}">`) +
-      `<span>${i + 1} ${im.type ? TYPE_ICON[im.type] : "⏳"}</span><button>✕</button>`;
+      `<span>${i + 1} ${im.type ? TYPE_ICON[im.type] : "⏳"}${im.retake ? "⚠️" : ""}</span><button>✕</button>`;
     if (im.type === "sheet") d.classList.add("sheet");
     d.querySelector("button").onclick = e => { e.stopPropagation(); if (!confirm("刪除這張照片？")) return; photos = photos.filter(x => x !== im); idb.del(im.id).catch(() => {}); dropOrphans(); renderThumbs(); };
     if (im.kind === "image") d.onclick = () => preview(im);
@@ -667,6 +670,8 @@ async function triage(item) {
       item.type = /作答/.test(ty) && /題目/.test(ty) ? "both" : /答案卷/.test(ty) ? "sheet" : "q";
       item.ctx = typeof j.context === "string" ? j.context.trim() : "";
       item.qs = typeof j.questions === "string" ? j.questions : "";
+      item.page = typeof j.page === "string" || typeof j.page === "number" ? String(j.page).trim() : "";
+      item.retake = typeof j.retake === "string" ? j.retake.trim() : "";
       if (j.params && typeof j.params === "object") { store.set("paramRule", j.params); await refreshParams(); }
       idb.put(item).catch(() => {}); renderThumbs();
       return;
@@ -730,7 +735,7 @@ async function start(g, r) {
         r.text = ""; r.think = "";
         await PROVIDER_RUN[r.p]({
           system: g.sys || $("#sysPrompt").value, parts, text: g.sys === SHEET_SYS || g.sys === FMT_SYS ? g.scope : userText(g.scope),
-          cfg: cfg[r.p], signal: r.ctrl.signal, session: `ses_examai_${DEVICE}_g${g.id}`,
+          cfg: { ...cfg[r.p], code: store.get("code", true) }, signal: r.ctrl.signal, session: `ses_examai_${DEVICE}_g${g.id}`,
           onText: t => { bump(); r.text += t; dirty(g); }, onThink: t => { bump(); r.think += t; dirty(g); },
         });
         clearInterval(watch);
@@ -796,6 +801,7 @@ function boardState() {
   return {
     params: p ? { list: p.list } : null,
     sheet: stu.size > 0, rows, photos: photos.length,
+    retake: photos.map((p, i) => p.retake ? { n: i + 1, kind: p.type === "sheet" ? "答案卷" : "題目卷", page: p.page || "", why: p.retake } : null).filter(Boolean),
     jobs: groups.map(g => { const r = g.runs[0] || {}; return { id: g.id, title: g.title, who: r.p ? PROVIDERS[r.p].name : "", status: r.status, secs: secs(r), err: r.err, note: r.note }; }),
     raw: groups.map(g => { const r = g.runs[0] || {}; return { id: g.id, title: g.title, text: r.text || r.think || "" }; }),
   };
@@ -858,7 +864,7 @@ function renderAnswers() {
   }
   $("#noAns").classList.toggle("hidden", groups.length > 0 || computeParams() !== null);
   const run = groups.filter(g => g.runs.some(r => r.status === "run")).length;
-  $("#ansCount").textContent = s.rows.length ? (run ? `${run}⏳` : `${s.rows.length}`) : run ? `${run}⏳` : "";
+  $("#ansCount").textContent = run ? "⏳" : "";
   markPublish();
   maybeFormat(s);
 }

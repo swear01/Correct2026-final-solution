@@ -75,6 +75,7 @@
   .rx { overflow-x:auto; max-width:100%; } table.md td, table.md th { white-space:nowrap; word-break:normal; }
   table.cmp th.q { width:2.2em; } .foot { text-align:right; margin-top:4px; } table.cmp th.stu { width:34%; }
   img.fig { cursor:zoom-in; } img.fig.zoom { position:fixed; inset:0; width:100vw; height:100vh; max-width:none; object-fit:contain; z-index:99; border-radius:0; margin:0; cursor:zoom-out; }
+  .retake { color:var(--bad); font-weight:700; font-size:16px; margin:2px 0 6px; }
   tr.c-mid { background:#f5b9422a; } tr.c-lo { background:#ff6b6b33; }
   tr.wrong td:not(.q) { color:var(--bad); font-weight:700; }
   /* wide screens: the answer list flows into as many ~340px columns as fit */
@@ -142,6 +143,7 @@
     <h2>AI 供應商</h2>
     <div class="muted">勾選的輪流處理照片，失敗自動換下一家</div>
     <div id="provBox"></div>
+    <label style="color:var(--fg)"><input type="checkbox" id="useCode">用程式驗算數值</label>
     <div id="originWarn" class="hidden" style="color:var(--warn);font-size:13px;margin-top:8px">⚠️ 網頁版的 key 可能被同網域的其他網頁讀到，考試請用 App</div>
   </div>
 

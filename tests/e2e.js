@@ -19,7 +19,7 @@ const RULE = { text: "N = 學號數字 × 213214321 mod 10^9；a_i = n_i mod 2�
 let nextPage = "q";
 const TRIAGE = () => JSON.stringify(nextPage === "q"
   ? { type: "題目卷", questions: "1-99", context: "第 70–79 題的通道都是 BSC。", params: RULE }
-  : { type: "答案卷", questions: "1-95", context: "", params: null });
+  : { type: "答案卷", page: "9", retake: "下半部模糊", questions: "1-95", context: "", params: null });
 // answers to the question paper (Q3–5 come from the ID rule, not the AI)
 const Q = "### 72\n答案：\\(BSC(13/27)\\)\n信心：高\n\n### 77\n答案：BSC(7/12)\n信心：中\n\n### 89\n答案：0.5734\n信心：高\n\n### 90\n答案：0.5394\n信心：高\n\n### 92\n答案：0.4985\n信心：高\n\n### 99\n答案：看不清楚\n信心：低\n";
 // what the student wrote (transcription of the answer sheet), with the answer-box layout
@@ -142,6 +142,8 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   const fmtReq = log.find(l => l.kind === "fmt");
   check("format request lists the box layout", fmtReq && /4 格/.test(fmtReq.user) && /0\.5394/.test(fmtReq.user), fmtReq && fmtReq.user);
   check("photos spread over both providers", new Set(log.filter(l => l.kind !== "fmt").map(l => l.p)).size === 2, JSON.stringify(log.map(l => l.p + ":" + l.kind)));
+  const rt = await p.innerText("#answersGrid .retake").catch(() => "");
+  check("unreadable page flagged for retake, with its printed page number", /重拍 答案卷 第 9 頁.*下半部模糊/.test(rt), rt);
   const shown = await p.evaluate(() => boardState().rows.filter(r => r.ans || r.copy).length);
   check("board lists only answered questions, no student column", (await p.$$("#answersGrid table.cmp tr")).length === shown && !(await p.$("#answersGrid td.stu")), shown);
   check("a question the student got wrong is shown in red", (await p.$$("#answersGrid tr.wrong")).length === (await p.evaluate(() => boardState().rows.filter(r => r.verdict === "bad" && (r.ans || r.copy)).length)) && (await p.$$("#answersGrid tr.wrong")).length > 0);
