@@ -147,6 +147,12 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   const miss = await p.evaluate(() => { const keep = photos.map(p => [p.page, p.total]); photos.forEach(p => { if (p.type === "q") { p.page = "3"; p.total = 4; } });
     const m = missingPages(); photos.forEach((p, i) => { [p.page, p.total] = keep[i]; }); return m; });
   check("question pages not photographed are listed", JSON.stringify(miss) === "[1,2,4]", JSON.stringify(miss));
+  const keep = await p.evaluate(() => { const box = $("#answersGrid"), wide = "|" + "a|".repeat(80) + "\n|" + "---|".repeat(80) + "\n|" + "1|".repeat(80);
+    ER.swap(box, `<table class="cmp"><tr><td class="q">5</td><td><div class="rx" style="max-width:200px">${ER.rich(wide)}</div></td></tr></table>`);
+    box.querySelector(".rx").scrollLeft = 300;
+    ER.swap(box, `<table class="cmp"><tr><td class="q">5</td><td><div class="rx" style="max-width:200px">${ER.rich(wide)}</div> </td></tr></table>`);
+    const x = box.querySelector(".rx").scrollLeft; box.dataset.html = ""; renderAnswers(); return x; });
+  check("a wide table keeps its scroll position when the board redraws", keep === 300, keep);
   const shown = await p.evaluate(() => boardState().rows.filter(r => r.ans || r.copy).length);
   check("board lists only answered questions, no student column", (await p.$$("#answersGrid table.cmp tr")).length === shown && !(await p.$("#answersGrid td.stu")), shown);
   check("a question the student got wrong is shown in red", (await p.$$("#answersGrid tr.wrong")).length === (await p.evaluate(() => boardState().rows.filter(r => r.verdict === "bad" && (r.ans || r.copy)).length)) && (await p.$$("#answersGrid tr.wrong")).length > 0);

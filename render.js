@@ -53,6 +53,24 @@ const ER = (() => {
   }
   const hasMath = s => /\$|\\[(\[]/.test(s);
 
+  // Replace the board's HTML without losing where the user has scrolled a wide table, and not
+  // while a finger is on it (the board redraws every second while answers come in).
+  function swap(box, html) {
+    if (!box._watch) {
+      box._watch = true;
+      box.addEventListener("pointerdown", () => { box._busy = true; }, true);
+      const up = () => setTimeout(() => { box._busy = false; }, 400);
+      box.addEventListener("pointerup", up, true); box.addEventListener("pointercancel", up, true);
+      box.addEventListener("touchend", up, true);
+    }
+    if (box.dataset.html === html || box._busy) return false;
+    const key = el => { const tr = el.closest("tr"), q = tr && tr.querySelector("td.q"); return (q ? q.textContent : "") + "#" + [...(tr || box).querySelectorAll(".rx")].indexOf(el); };
+    const pos = new Map([...box.querySelectorAll(".rx")].filter(el => el.scrollLeft).map(el => [key(el), el.scrollLeft]));
+    box.dataset.html = html; box.innerHTML = html;
+    if (pos.size) box.querySelectorAll(".rx").forEach(el => { const x = pos.get(key(el)); if (x) el.scrollLeft = x; });
+    return true;
+  }
+
   function parseAnswers(text) {
     const out = new Map();
     const re = /^\s*#{2,4}\s*(?:第\s*)?(\d+)[^\n]*\n([\s\S]*?)(?=^\s*#{2,4}\s*(?:第\s*)?\d+|(?![\s\S]))/gm;
@@ -116,5 +134,5 @@ const ER = (() => {
   // tap a drawing to see it full screen
   if (typeof document !== "undefined") document.addEventListener("click", e => { if (e.target.matches && e.target.matches("img.fig")) e.target.classList.toggle("zoom"); });
 
-  return { esc, plain, rich, parseAnswers, norm, same, BLANK, boardHTML };
+  return { esc, plain, rich, parseAnswers, norm, same, BLANK, boardHTML, swap };
 })();

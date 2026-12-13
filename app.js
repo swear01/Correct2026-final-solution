@@ -875,8 +875,7 @@ let rawOpen = false;
 function renderAnswers() {
   const s = boardState(), box = $("#answersGrid");
   const html = ER.boardHTML(s, rawOpen);
-  if (box.dataset.html !== html) {
-    box.dataset.html = html; box.innerHTML = html;
+  if (ER.swap(box, html)) {                        // keeps table scroll; waits while touched
     const d = box.querySelector("details"); if (d) d.ontoggle = () => { rawOpen = d.open; };
     box.querySelectorAll("[data-retry]").forEach(b => b.onclick = () => { const g = groups.find(x => x.id === +b.dataset.retry); if (g) retryGroup(g); });
     const j = box.querySelector('[data-a="judge"]'); if (j) j.onclick = judge;

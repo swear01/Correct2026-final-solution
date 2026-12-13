@@ -27,8 +27,7 @@ function render() {
   const jobs = s.jobs || [];
   const box = $("#answersGrid");
   const html = s.rows ? ER.boardHTML(s, rawOpen) : "";
-  if (box.dataset.html !== html) {                 // unchanged: don't disturb selection / scroll
-    box.dataset.html = html; box.innerHTML = html;
+  if (ER.swap(box, html)) {                        // keeps table scroll; waits while touched
     const d = box.querySelector("details"); if (d) d.ontoggle = () => { rawOpen = d.open; };
     box.querySelectorAll("[data-retry]").forEach(b => b.onclick = () => cmd({ action: "retry", id: +b.dataset.retry }));
     const j = box.querySelector('[data-a="judge"]'); if (j) j.onclick = () => cmd({ action: "judge" });
