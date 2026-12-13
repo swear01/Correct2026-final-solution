@@ -107,16 +107,19 @@ const idb = {
   db: null,
   async open() {
     if (!this.db) this.db = await new Promise((res, rej) => {
-      const r = indexedDB.open("eai", 1);
-      r.onupgradeneeded = () => r.result.createObjectStore("imgs", { keyPath: "id" });
+      const r = indexedDB.open("eai", 2);
+      r.onupgradeneeded = () => {                    // v2 adds "kv": the answers outgrew localStorage's ~5 MB
+        if (!r.result.objectStoreNames.contains("imgs")) r.result.createObjectStore("imgs", { keyPath: "id" });
+        if (!r.result.objectStoreNames.contains("kv")) r.result.createObjectStore("kv");
+      };
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     });
     return this.db;
   },
-  async tx(mode, fn) {
+  async tx(mode, fn, name = "imgs") {
     const db = await this.open();
     return new Promise((res, rej) => {
-      const t = db.transaction("imgs", mode); const req = fn(t.objectStore("imgs"));
+      const t = db.transaction(name, mode); const req = fn(t.objectStore(name));
       t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error);
     });
   },
@@ -124,6 +127,8 @@ const idb = {
   put(x) { return this.tx("readwrite", st => st.put(x)); },
   del(id) { return this.tx("readwrite", st => st.delete(id)); },
   clear() { return this.tx("readwrite", st => st.clear()); },
+  get(k) { return this.tx("readonly", st => st.get(k), "kv"); },
+  set(k, v) { return this.tx("readwrite", st => st.put(v, k), "kv"); },
 };
 
 let cfg = (() => { const s = store.get("cfg", {}), c = {}; for (const p in DEFAULT_CFG) c[p] = { ...DEFAULT_CFG[p], ...(s[p] || {}) }; return c; })();
@@ -601,9 +606,20 @@ async function openaiCompat(o, url, p) {
 // A "group" is one AI job: answer a question page, transcribe an answer sheet, a follow-up,
 // a re-solve, or formatting for the answer sheet. Each job runs on one provider; providers take
 // photos in turn, and a job that keeps failing moves on to the next provider.
-let groups = store.get("groups", []).map(g => ({ ...g, runs: g.runs.map(r => r.status === "run" ? { ...r, status: "err", err: "中斷了，按 🔁 重送" } : r) }));
-let seq = groups.reduce((m, g) => Math.max(m, g.id), 0);
-const saveGroups = debounce(() => store.set("groups", groups.map(g => ({ ...g, runs: g.runs.map(({ ctrl, ...r }) => r) }))), 1000);
+// answers live in IndexedDB (loaded in init); nothing is saved before they are loaded
+let groups = [], seq = 0, groupsLoaded = false;
+async function loadGroups() {
+  let g = null; try { g = await idb.get("groups"); } catch {}
+  groups = (g || store.get("groups", [])).map(g => ({ ...g, runs: g.runs.map(r => r.status === "run" ? { ...r, status: "err", err: "中斷了，按 🔁 重送" } : r) }));
+  seq = groups.reduce((m, g) => Math.max(m, g.id), 0);
+  groupsLoaded = true;
+  if (g) localStorage.removeItem("eai_groups");
+}
+const saveGroups = debounce(() => {
+  if (!groupsLoaded) return;
+  idb.set("groups", groups.map(g => ({ ...g, runs: g.runs.map(({ ctrl, ...r }) => r) })))
+    .then(() => localStorage.removeItem("eai_groups"), () => toast("⚠️ 答案存不進手機"));
+}, 1000);
 const DEVICE = store.get("device", null) || (() => { const d = Math.random().toString(36).slice(2, 10); store.set("device", d); return d; })();
 
 function enabledProviders() { return Object.keys(PROVIDERS).filter(p => cfg[p].on && keys.get(p)); }
@@ -832,7 +848,7 @@ function renderAnswers() {
     const j = box.querySelector('[data-a="judge"]'); if (j) j.onclick = judge;
     const rr = box.querySelector('[data-a="rerun"]'); if (rr) rr.onclick = rerunAll;
   }
-  $("#noAns").classList.toggle("hidden", groups.length > 0);
+  $("#noAns").classList.toggle("hidden", groups.length > 0 || computeParams() !== null);
   const run = groups.filter(g => g.runs.some(r => r.status === "run")).length;
   $("#ansCount").textContent = s.rows.length ? (run ? `${run}⏳` : `${s.rows.length}`) : run ? `${run}⏳` : "";
   markPublish();
@@ -869,7 +885,7 @@ function debounce(fn, ms) { let t; return () => { clearTimeout(t); t = setTimeou
 $("#btnClearAll").onclick = async () => {
   if (!confirm("清除這台裝置上的所有照片與答案？（API keys 不會清）")) return;
   groups.forEach(g => g.runs.forEach(r => r.ctrl && r.ctrl.abort()));
-  groups = []; photos = []; store.set("groups", []); store.set("paramRule", null); store.set("fmtSig", ""); fmtSig = "";
+  groups = []; photos = []; idb.set("groups", []).catch(() => {}); localStorage.removeItem("eai_groups"); store.set("paramRule", null); store.set("fmtSig", ""); fmtSig = "";
   paramCache = { key: null, list: null, err: "", example: "" };
   await idb.clear().catch(() => {});
   renderThumbs(); renderParams(); renderAnswers();
@@ -911,6 +927,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 (async function init() {
   initSettings(); renderParams(); refreshParams();
+  await loadGroups();
   try { photos = (await idb.all()).sort((a, b) => a.id.localeCompare(b.id)).map(p => ({ ...p, type: p.type || (p.sheet ? "sheet" : "q") })); } catch {}
   renderThumbs(); renderAnswers();
   if (IS_APP) { renderServerInfo(); setInterval(renderServerInfo, 2000); }

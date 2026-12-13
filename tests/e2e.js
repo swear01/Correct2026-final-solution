@@ -155,6 +155,12 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   });
   await p.waitForTimeout(300);
   check("Markdown table, LaTeX matrix and SVG figure rendered", rich.th === 2 && rich.td === 4 && rich.mtable && rich.fig, JSON.stringify(rich));
+  const sup = await p.evaluate(() => ER.rich("γ^12 + x^{n-1}"));
+  check("γ^12 shown as a superscript", sup === "γ<sup>12</sup> + x<sup>n-1</sup>", sup);
+  // answers are saved in IndexedDB and come back after a restart
+  await p.waitForTimeout(1500);
+  const saved = await p.evaluate(async () => [((await idb.get("groups")) || []).length, groups.length, !!localStorage.getItem("eai_groups")]);
+  check("answers saved in IndexedDB, not localStorage", saved[0] === saved[1] && saved[0] > 0 && !saved[2], JSON.stringify(saved));
   check("answer HTML is escaped, SVG cannot run script", rich.raw === 1 && !rich.script && !(await p.evaluate(() => window.__x)));
 
   // published to the computer viewer, without keys

@@ -36,7 +36,8 @@ const ER = (() => {
       .replace(/\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g, (_, a, b) => put(tex(a ?? b, false)));
     const lines = t.split("\n"), out = [];
     const cells = l => l.trim().replace(/^\|/, "").replace(/\|\s*$/, "").split("|").map(c => c.trim());
-    const inline = l => esc(l).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+    const inline = l => esc(l).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+      .replace(/([\w\u0370-\u03ff)\]])\^(?:\{([^}]*)\}|(-?\d+|[a-z]))/g, (_, b, x, y) => `${b}<sup>${x ?? y}</sup>`);   // γ^12 → γ¹²
     for (let i = 0; i < lines.length; i++) {
       if (/^\s*\|.*\|\s*$/.test(lines[i])) {
         const rows = [];
@@ -100,7 +101,7 @@ const ER = (() => {
     const tint = r => r.unclear || r.conf === "低" ? " c-lo" : r.conf === "中" ? " c-mid" : "";
     // only questions with an answer; what the student wrote is not shown, a wrong one turns the answer red
     const list = s.rows.filter(r => r.ans || r.copy);
-    const rows = list.map(r => `<tr class="${r.unclear ? "unclear" : ""}${tint(r)}${r.verdict === "bad" ? " wrong" : ""}"><td class="q">${r.q}</td><td>` +
+    const rows = list.map(r => `<tr class="${r.unclear ? "unclear" : ""}${tint(r)}${r.verdict === "bad" ? " wrong" : ""}${/\n\s*\|/.test(r.copy || r.ans) ? " wide" : ""}"><td class="q">${r.q}</td><td>` +
       (r.copy ? `<div class="copy rx">${rich(r.copy)}</div>` : r.ans ? `<div class="ans rx">${rich(r.ans)}</div>` : "…") +
 (r.note ? `<div class="conf">${esc(r.note)}</div>` : "") + `</td></tr>`).join("");
     return `<div class="card">${jobs ? `<div>${jobs}</div>` : ""}${notes}${errs}

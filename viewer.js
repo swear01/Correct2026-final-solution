@@ -34,7 +34,7 @@ function render() {
     const j = box.querySelector('[data-a="judge"]'); if (j) j.onclick = () => cmd({ action: "judge" });
     const rr = box.querySelector('[data-a="rerun"]'); if (rr) rr.onclick = () => cmd({ action: "rerun" });
   }
-  $("#noAns").classList.toggle("hidden", jobs.length > 0);
+  $("#noAns").classList.toggle("hidden", jobs.length > 0 || (s.rows || []).length > 0);
 }
 
 async function cmd(c) {
