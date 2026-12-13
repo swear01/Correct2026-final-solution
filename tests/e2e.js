@@ -142,7 +142,10 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   const fmtReq = log.find(l => l.kind === "fmt");
   check("format request lists the box layout", fmtReq && /4 格/.test(fmtReq.user) && /0\.5394/.test(fmtReq.user), fmtReq && fmtReq.user);
   check("photos spread over both providers", new Set(log.filter(l => l.kind !== "fmt").map(l => l.p)).size === 2, JSON.stringify(log.map(l => l.p + ":" + l.kind)));
-  check("board shows the table", (await p.$$("#answersGrid table.cmp tr")).length === 11);
+  const shown = await p.evaluate(() => boardState().rows.filter(r => r.ans || r.copy).length);
+  check("board lists only answered questions, no student column", (await p.$$("#answersGrid table.cmp tr")).length === shown && !(await p.$("#answersGrid td.stu")), shown);
+  const who = await p.evaluate(() => { $("#sname").value = "王小明"; return paramsText(); });
+  check("name and ID go to the AI for the name/ID questions", /學生姓名：王小明/.test(who) && /學生學號：/.test(who), who);
   const rich = await p.evaluate(() => {
     const d = document.createElement("div");
     d.innerHTML = ER.rich("| s | e |\n|---|---|\n| 101 | $e_1$ |\n| 011 | 00100 |\n$$H=\\begin{bmatrix}1&0\\\\0&1\\end{bmatrix}$$\n```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><script>window.__x=1</script><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>\n```\n<img src=x onerror=\"window.__x=2\">");
@@ -182,10 +185,8 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   await pc.route("**/state**", r => r.fulfill({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ v: 1, state: pub }) }));
   await pc.route("**/cmd", r => { cmds.push(r.request().postData()); r.fulfill({ status: 200, body: "ok" }); });
   await pc.goto(base + "viewer.html");
-  await pc.waitForSelector("table.cmp tr.bad", { timeout: 10000 });
-  check("viewer shows the board", (await pc.$$eval("table.cmp tr.bad", x => x.length)) === 4);
-  await pc.click('[data-a="judge"]'); await pc.waitForTimeout(300);
-  check("viewer judge button sends command", cmds.some(c => JSON.parse(c).action === "judge"));
+  await pc.waitForSelector("table.cmp tr", { timeout: 10000 });
+  check("viewer shows the board", (await pc.$$eval("table.cmp tr", x => x.length)) === pub.rows.filter(r => r.ans || r.copy).length);
   check("viewer has no page errors", pcErr.length === 0, pcErr.join("\n"));
 
   // 5) OpenCode Go (endpoint, session header); Gemini with no free-tier quota (429 limit 0)

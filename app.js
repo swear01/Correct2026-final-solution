@@ -177,8 +177,7 @@ function renderProviders() {
 function initSettings() {
   renderProviders();
   $("#btnForget").onclick = () => { if (confirm("清除這台裝置的所有 keys？")) { keys.forgetAll(); renderProviders(); } };
-  const sid = $("#sid"); sid.value = store.get("sid", "");
-  sid.addEventListener("input", () => store.set("sid", sid.value));
+  for (const id of SETTINGS_FIELDS) { const el = $("#" + id); el.value = store.get(id, ""); el.addEventListener("input", () => store.set(id, el.value)); }
   $("#sysPrompt").value = store.get("sysPrompt", DEFAULT_SYS);
   $("#sysPrompt").oninput = () => store.set("sysPrompt", $("#sysPrompt").value);
   $("#btnResetSys").onclick = () => { $("#sysPrompt").value = DEFAULT_SYS; store.set("sysPrompt", DEFAULT_SYS); };
@@ -186,7 +185,7 @@ function initSettings() {
 }
 
 // ======================= import / export settings =======================
-const SETTINGS_FIELDS = ["sid"];
+const SETTINGS_FIELDS = ["sid", "sname"];
 function exportSettings(withKeys) {
   if (withKeys && !confirm("檔案會含明文 key，確定匯出？")) return;
   const out = { app: "examai-settings", version: 1, cfg, sysPrompt: $("#sysPrompt").value };
@@ -266,10 +265,12 @@ async function refreshParams() {
 }
 function computeParams() { return paramCache.list ? { list: paramCache.list } : null; }
 function paramsText() {
-  const sid = $("#sid").value.trim(), p = computeParams(), r = paramRule();
-  if (p) return `學生個人參數（程式已依考卷規則算好，直接使用）：${p.list.map(x => `${x.name} = ${x.val}`).join("；")}`;
-  if (sid) return `學生學號：${sid}${r && r.text ? `\n學號參數規則：${r.text}` : ""}`;
-  return "（學生沒有提供學號）";
+  const sid = $("#sid").value.trim(), name = $("#sname").value.trim(), p = computeParams(), r = paramRule();
+  const who = (name ? `學生姓名：${name}\n` : "") + (sid ? `學生學號：${sid}\n` : "") +
+    (name || sid ? "要填姓名、學號的題目，直接填上面的姓名、學號。\n" : "");
+  if (p) return who + `學生個人參數（程式已依考卷規則算好，直接使用）：${p.list.map(x => `${x.name} = ${x.val}`).join("；")}`;
+  if (sid) return who + (r && r.text ? `學號參數規則：${r.text}` : "");
+  return who + "（學生沒有提供學號）";
 }
 function renderParams() {
   const esc = ER.esc;
