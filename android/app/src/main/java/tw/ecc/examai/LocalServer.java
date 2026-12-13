@@ -84,21 +84,23 @@ public class LocalServer {
 
     public String infoJson() {
         StringBuilder sb = new StringBuilder("{\"port\":").append(PORT).append(",\"pin\":\"").append(pin).append("\",\"ips\":[");
-        List<String> ips = ipv4s();
-        for (int i = 0; i < ips.size(); i++) sb.append(i > 0 ? "," : "").append('"').append(ips.get(i)).append('"');
+        List<String[]> ips = ipv4s();
+        for (int i = 0; i < ips.size(); i++) sb.append(i > 0 ? "," : "").append('"').append(ips.get(i)[0]).append('"');
+        sb.append("],\"ifs\":[");   // interface names, so the app can label hotspot / Wi-Fi / USB
+        for (int i = 0; i < ips.size(); i++) sb.append(i > 0 ? "," : "").append('"').append(ips.get(i)[1].replaceAll("[^A-Za-z0-9_.-]", "")).append('"');
         long seen = lastSeen == 0 ? -1 : System.currentTimeMillis() - lastSeen;
         return sb.append("],\"lastSeenMs\":").append(seen).append('}').toString();
     }
 
-    static List<String> ipv4s() {
-        List<String> out = new ArrayList<>();
+    static List<String[]> ipv4s() {
+        List<String[]> out = new ArrayList<>();
         try {
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!ni.isUp() || ni.isLoopback()) continue;
                 String name = ni.getName();
                 if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("dummy")) continue; // mobile data, not reachable
                 for (InetAddress a : Collections.list(ni.getInetAddresses()))
-                    if (a instanceof Inet4Address) out.add(a.getHostAddress());
+                    if (a instanceof Inet4Address) out.add(new String[]{a.getHostAddress(), name});
             }
         } catch (Exception ignored) { }
         return out;

@@ -1,10 +1,9 @@
 "use strict";
 // Computer-side viewer. Served by the phone app over its hotspot; polls the phone for the
-// latest answer snapshot and renders the same cards. It never sees any API key.
+// latest answer snapshot and renders the same answer table. It never sees any API key.
 const $ = s => document.querySelector(s);
 let pin = sessionStorage.getItem("eai_pin") || "";
 let version = -1, failures = 0, state = null;
-const openRaw = {}; // group id -> open <details> indexes, kept across re-renders
 
 async function api(path, opts = {}) {
   return fetch(path, { cache: "no-store", ...opts, headers: { "x-pin": pin, ...(opts.headers || {}) } });
@@ -36,34 +35,24 @@ async function poll() {
   setTimeout(poll, 700);
 }
 
+let rawOpen = false;
 function render() {
   const s = state || {};
   const p = s.params;
-  $("#paramTable").innerHTML = !p ? "" : `
-    <tr><td>3 N</td><td><b>${p.N}</b></td><td>4 a</td><td><b>${p.a}</b></td><td>5 b</td><td><b>${p.b}</b></td></tr>
-    <tr><td>6 c</td><td><b>${p.c}</b></td><td>7 d</td><td><b>${p.d}</b></td><td colspan=2></td></tr>`;
-  const groups = s.groups || [];
-  const running = groups.filter(g => g.runs.some(r => r.status === "run")).length;
-  $("#summary").textContent = `${s.photos || 0} 張照片・${groups.length} 組答案${running ? `・${running} 組作答中` : ""}`;
+  $("#paramTable").innerHTML = !p ? "" : p.list.map(x => `<tr><td>${x.q ?? ""} ${ER.esc(x.name)}</td><td><b>${ER.esc(x.val)}</b></td></tr>`).join("");
+  const jobs = s.jobs || [];
+  const running = jobs.filter(j => j.status === "run").length;
+  $("#summary").textContent = `${s.photos || 0} 張照片・${(s.rows || []).length} 題${running ? `・${running} 個作答中` : ""}`;
   const box = $("#answersGrid");
-  // keep cards whose id still exists, in the phone's order, re-rendering only their content
-  const want = groups.map(g => "g" + g.id);
-  [...box.children].forEach(el => { if (!want.includes(el.id)) el.remove(); });
-  groups.forEach((g, i) => {
-    let el = document.getElementById("g" + g.id);
-    if (!el) { el = document.createElement("div"); el.className = "card"; el.id = "g" + g.id; }
-    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
-    const html = ER.groupHTML(g, openRaw[g.id] || []);
-    if (el.dataset.html === html) return;           // unchanged: don't disturb selection / scroll
-    el.dataset.html = html; el.innerHTML = html;
-    el.querySelectorAll("details").forEach(d => d.ontoggle = () => {
-      openRaw[g.id] = [...el.querySelectorAll("details[open]")].map(x => x.dataset.p);
-    });
-    el.querySelector('[data-a="copy"]').onclick = () => navigator.clipboard.writeText(g.runs.map(r => `【${r.name}】\n${r.text}`).join("\n\n"));
-    el.querySelector('[data-a="retry"]').onclick = () => cmd({ action: "retry", id: g.id });
-    const j = el.querySelector('[data-a="judge"]'); if (j) j.onclick = () => cmd({ action: "judge", id: g.id });
-  });
-  $("#noAns").classList.toggle("hidden", groups.length > 0);
+  const html = s.rows ? ER.boardHTML(s, rawOpen) : "";
+  if (box.dataset.html !== html) {                 // unchanged: don't disturb selection / scroll
+    box.dataset.html = html; box.innerHTML = html;
+    const d = box.querySelector("details"); if (d) d.ontoggle = () => { rawOpen = d.open; };
+    box.querySelectorAll("[data-retry]").forEach(b => b.onclick = () => cmd({ action: "retry", id: +b.dataset.retry }));
+    const j = box.querySelector('[data-a="judge"]'); if (j) j.onclick = () => cmd({ action: "judge" });
+    const c = box.querySelector('[data-a="copy"]'); if (c) c.onclick = () => navigator.clipboard.writeText(s.rows.map(r => `${r.q}. ${r.copy || r.ans}`).join("\n"));
+  }
+  $("#noAns").classList.toggle("hidden", jobs.length > 0);
 }
 
 async function cmd(c) {

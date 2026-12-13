@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://aiplatform.googleapis.com https://api.deepseek.com https://opencode.ai; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://aiplatform.googleapis.com https://opencode.ai; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0f1115">
 <link rel="manifest" href="manifest.webmanifest">
@@ -40,10 +40,11 @@
   #shutter:active { transform:translateX(-50%) scale(.92); }
   #flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .15s; }
   #camMsg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; color:var(--mut); }
-  .seg { gap:0; margin-top:8px; } .seg button { border-radius:0; } .seg button:first-child { border-radius:10px 0 0 10px; } .seg button:last-child { border-radius:0 10px 10px 0; }
-  .seg button.on { background:var(--acc); color:#000; font-weight:700; }
   .thumbs .sheet { outline:2px solid var(--warn); }
-  table.chk td.v { width:2em; text-align:center; } tr.bad { background:#ff5c5c18; } tr.blank { background:#f5b94214; }
+  table.cmp td.stu { color:var(--mut); width:40%; } tr.bad { background:#ff5c5c18; } tr.blank { background:#f5b94214; } tr.unsure { background:#f5b94210; }
+  tr.unclear td { color:var(--mut); } .copy { font-family:ui-monospace,Menlo,Consolas,monospace; background:#0f1115; border-radius:6px; padding:4px 6px; }
+  .mini { padding:0 6px; font-size:12px; } .warn { color:var(--warn); font-size:13px; } .errline { color:var(--bad); font-size:13px; } .st.err { cursor:pointer; }
+  .raw { margin-top:6px; }
   .chksum { font-size:15px; margin:6px 0; }
   .thumbs { display:flex; flex-wrap:wrap; gap:6px; }
   .thumb { position:relative; width:60px; height:80px; border-radius:6px; overflow:hidden; background:#000; }
@@ -65,7 +66,6 @@
   .st.run { color:var(--warn); } .st.done { color:var(--ok); } .st.err { color:var(--bad); }
   .raw { white-space:pre-wrap; word-break:break-word; font-size:13px; max-height:60vh; overflow:auto; background:#0f1115; border-radius:8px; padding:8px; }
   .gthumb { width:44px; height:58px; object-fit:cover; border-radius:4px; flex:none !important; }
-  @media (min-width:900px) { #answersGrid { columns:2; column-gap:12px; } #answersGrid .card { break-inside:avoid; margin-top:0; } }
 </style>
 </head>
 <body>
@@ -79,11 +79,6 @@
 
 <!-- ===================== 拍照 ===================== -->
 <section id="tab-shoot">
-  <div class="row seg" id="modeSeg">
-    <button data-mode="q" class="on">📄 題目卷</button>
-    <button data-mode="sheet">✍️ 我的答案</button>
-  </div>
-  <div class="muted hidden" id="modeHint" style="margin-top:6px">拍已寫的答案卷，和 AI 答案逐題比對：❌ 可能錯　⬜ 沒寫　✓ 一致</div>
   <div id="camBox">
     <video id="video" playsinline muted autoplay></video>
     <div id="camMsg"><button id="btnStartCam" class="pri">開啟相機</button></div>
@@ -97,7 +92,7 @@
   <input id="filePick" type="file" accept="image/*,application/pdf" multiple class="hidden">
   <div class="card">
     <div class="thumbs" id="thumbs"></div>
-    <div class="muted" id="photoHint">拍一張送一張。整頁拍滿、拍平、避開陰影。</div>
+    <div class="muted" id="photoHint">題目卷、答案卷都直接拍，會自動分辨。看不清楚就多拍一張。</div>
   </div>
 </section>
 
@@ -125,18 +120,15 @@
 <section id="tab-settings" class="hidden">
   <div class="card">
     <h2>AI 供應商</h2>
-    <div class="muted">勾選的會同時作答並比對：綠＝一致，黃＝不一致</div>
+    <div class="muted">勾選的輪流處理照片，失敗自動換下一家</div>
     <div id="provBox"></div>
-    <label style="margin-top:12px"><input type="checkbox" id="splitOn">照片切上下兩半送出（較準）</label>
-    <label style="margin-top:12px"><input type="checkbox" id="rememberKeys">記住 keys</label>
     <div id="originWarn" class="hidden" style="color:var(--warn);font-size:13px;margin-top:8px">⚠️ 網頁版的 key 可能被同網域的其他網頁讀到，考試請用 App</div>
-    <button id="btnForget" style="margin-top:6px">🗑 清除所有 keys</button>
   </div>
 
 
 
   <div class="card">
-    <h2>匯入 / 匯出設定</h2>
+    <h2>匯入 / 匯出 / 清除</h2>
     <div class="row" style="margin-top:6px">
       <button id="btnExport">📤 匯出</button>
       <button id="btnExportKeys">📤 匯出（含 key）</button>
@@ -147,6 +139,7 @@
     </div>
     <textarea id="importText" rows="3" class="mono" style="font-size:12px;margin-top:6px" placeholder="或貼上設定"></textarea>
     <button id="btnImportText" style="margin-top:6px">📥 匯入</button>
+    <button id="btnForget" style="margin-top:6px">🗑 清除所有 keys</button>
   </div>
 
   <details class="card">
