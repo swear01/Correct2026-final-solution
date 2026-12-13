@@ -148,24 +148,31 @@ async function photoPng(b) { // a plain "page" image to upload
   await p.click("#btnExportSettings");
   const exported = await p.evaluate(() => window.__exports[window.__exports.length - 1]);
   check("settings export passes filename & json", !!exported && exported.name === "exam-ai-settings.json");
-  const parsedExport = JSON.parse(exported.json);
-  check("exported settings contain keys, cfg, sid, notes, times", parsedExport.format === "exam-ai-settings" && parsedExport.keys.anthropic === "sk-ant-test" && parsedExport.keys.openai === "sk-test" && parsedExport.cfg.openai.on === true && parsedExport.sid === "B12901234" && parsedExport.notes === "G_N row order note" && parsedExport.tStart === "11:25" && parsedExport.tEnd === "11:55", exported.json);
+  const parsedExport = exported ? JSON.parse(exported.json) : {};
+  check("exported settings contain keys, cfg, sid, notes, times", parsedExport.format === "exam-ai-settings" && parsedExport.keys && parsedExport.keys.anthropic === "sk-ant-test" && parsedExport.keys.openai === "sk-test" && parsedExport.cfg && parsedExport.cfg.openai && parsedExport.cfg.openai.on === true && parsedExport.sid === "B12901234" && parsedExport.notes === "G_N row order note" && parsedExport.tStart === "11:25" && parsedExport.tEnd === "11:55", exported ? exported.json : "(none)");
 
   // clear keys & settings, verify invalid JSON doesn't clobber existing state
   await p.evaluate(() => {
     localStorage.setItem("eai_key_anthropic", "keep-me");
     localStorage.removeItem("eai_key_openai");
     localStorage.setItem("eai_sid", JSON.stringify(""));
+    localStorage.setItem("eai_notes", JSON.stringify("before-import"));
+    localStorage.setItem("eai_tStart", JSON.stringify("10:00"));
+    localStorage.setItem("eai_tEnd", JSON.stringify("10:30"));
+    localStorage.setItem("eai_cfg", JSON.stringify({ openai: { on: false } }));
   });
   await p.reload();
   await p.click("header [data-tab=settings]");
   await p.setInputFiles("#settingsFile", { name: "bad.json", mimeType: "application/json", buffer: Buffer.from("{not valid") });
-  await p.waitForTimeout(200);
+  await p.waitForFunction(() => document.body.textContent.includes("設定檔格式錯誤"), null, { timeout: 5000 });
   check("invalid JSON keeps existing key", await p.evaluate(() => localStorage.getItem("eai_key_anthropic")) === "keep-me");
 
-  // import valid exported JSON and verify keys, cfg, sid, params, notes, times restored
-  await p.setInputFiles("#settingsFile", { name: "exam-ai-settings.json", mimeType: "application/json", buffer: Buffer.from(exported.json) });
-  await p.waitForTimeout(200);
+  // import valid exported JSON (confirm overwrite since keep-me is stored) and verify all fields restored
+  if (exported) {
+    p.once("dialog", d => d.accept());
+    await p.setInputFiles("#settingsFile", { name: "exam-ai-settings.json", mimeType: "application/json", buffer: Buffer.from(exported.json) });
+    await p.waitForFunction(() => document.querySelector("#notes") && document.querySelector("#notes").value === "G_N row order note", null, { timeout: 5000 });
+  }
   const restored = await p.evaluate(() => ({
     ant: localStorage.getItem("eai_key_anthropic"),
     oai: localStorage.getItem("eai_key_openai"),
@@ -174,8 +181,9 @@ async function photoPng(b) { // a plain "page" image to upload
     tStart: $("#tStart").value,
     tEnd: $("#tEnd").value,
     params: $("#paramTable").innerText,
+    cfgOpenaiOn: JSON.parse(localStorage.getItem("eai_cfg")).openai.on,
   }));
-  check("imported settings restore keys, sid, params, notes, times", restored.ant === "sk-ant-test" && restored.oai === "sk-test" && restored.sid === "B12901234" && restored.notes === "G_N row order note" && restored.tStart === "11:25" && restored.tEnd === "11:55" && restored.params.includes("3 N"), JSON.stringify(restored));
+  check("imported settings restore keys, cfg, sid, params, notes, times", restored.ant === "sk-ant-test" && restored.oai === "sk-test" && restored.cfgOpenaiOn === true && restored.sid === "B12901234" && restored.notes === "G_N row order note" && restored.tStart === "11:25" && restored.tEnd === "11:55" && restored.params.includes("3 N"), JSON.stringify(restored));
 
   // Vertex AQ. key routes to aiplatform.googleapis.com
   const vertexReqs = [];
@@ -188,7 +196,7 @@ async function photoPng(b) { // a plain "page" image to upload
   await gemCard.locator("[data-key]").fill("AQ.vertex-test-key");
   await gemCard.locator("[data-test]").click();
   await p.waitForFunction(() => [...document.querySelectorAll("#provBox .prov [data-out]")].some(e => e.textContent.includes("✅")), null, { timeout: 10000 });
-  check("Gemini AQ. key calls aiplatform.googleapis.com", vertexReqs.length === 1 && vertexReqs[0].url.includes("https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse") && vertexReqs[0].key === "AQ.vertex-test-key", JSON.stringify(vertexReqs));
+  check("Gemini AQ. key calls aiplatform.googleapis.com", vertexReqs.length === 1 && vertexReqs[0].url.startsWith("https://aiplatform.googleapis.com/v1/publishers/google/models/") && vertexReqs[0].url.includes(":streamGenerateContent?alt=sse") && !vertexReqs[0].url.includes("generativelanguage.googleapis.com") && vertexReqs[0].key === "AQ.vertex-test-key", JSON.stringify(vertexReqs));
   check("no page errors after settings & vertex tests", errs.length === 0, errs.join("\n"));
 
   // 4) computer viewer renders the same check card (state mocked)

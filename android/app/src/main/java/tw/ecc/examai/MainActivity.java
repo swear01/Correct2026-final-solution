@@ -66,7 +66,12 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
-        if (b != null) web.restoreState(b); else web.loadUrl("file:///android_asset/index.html");
+        if (b != null) {
+            pendingExportJson = b.getString("pendingExportJson");
+            web.restoreState(b);
+        } else {
+            web.loadUrl("file:///android_asset/index.html");
+        }
     }
 
     private void openChooser(WebChromeClient.FileChooserParams p) {
@@ -118,14 +123,22 @@ public class MainActivity extends Activity {
         if (req == REQ_EXPORT) {
             String payload = pendingExportJson;
             pendingExportJson = null;
-            if (result == RESULT_OK && data != null && data.getData() != null && payload != null) {
-                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
-                    if (out == null) throw new IllegalStateException("無法寫入檔案");
-                    out.write(payload.getBytes(StandardCharsets.UTF_8));
-                    Toast.makeText(this, "已匯出設定檔（含 API keys，請妥善保管）", Toast.LENGTH_SHORT).show();
-                } catch (Exception e) {
-                    Toast.makeText(this, "匯出失敗：" + e.getMessage(), Toast.LENGTH_LONG).show();
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                if (payload == null) {
+                    Toast.makeText(this, "請重新匯出", Toast.LENGTH_SHORT).show();
+                    return;
                 }
+                final Uri uri = data.getData();
+                final String content = payload;
+                new Thread(() -> {
+                    try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                        if (out == null) throw new IllegalStateException("無法寫入檔案");
+                        out.write(content.getBytes(StandardCharsets.UTF_8));
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this, "已匯出設定檔（含 API keys，請妥善保管）", Toast.LENGTH_SHORT).show());
+                    } catch (Exception e) {
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this, "匯出失敗：" + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                }).start();
             }
             return;
         }
@@ -144,7 +157,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() { if (server != null) server.stop(); super.onDestroy(); }
 
-    @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); web.saveState(o); }
+    @Override protected void onSaveInstanceState(Bundle o) {
+        super.onSaveInstanceState(o);
+        if (pendingExportJson != null) o.putString("pendingExportJson", pendingExportJson);
+        web.saveState(o);
+    }
 
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
 

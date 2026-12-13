@@ -12,6 +12,7 @@ const PROVIDERS = {
   gemini:    { name: "Gemini",   keyHint: "AIza… / AQ.…" },
   deepseek:  { name: "DeepSeek", keyHint: "sk-…" },
 };
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const DEFAULT_CFG = {
   anthropic: { on: true,  model: "claude-opus-5-5", effort: "medium", fast: false, code: true },
   openai:    { on: false, model: "gpt-6.1-terra",   effort: "medium" },
@@ -122,7 +123,7 @@ function renderProviders() {
         <div style="flex:2"><label>模型 ID</label><input data-k="model" class="mono"></div>
       </div>
       ${"effort" in c ? `<label>思考深度（越低越快）</label><select data-k="effort">
-        ${["low", "medium", "high", "xhigh", "max"].map(e => `<option ${e === c.effort ? "selected" : ""}>${e}</option>`).join("")}</select>` : ""}
+        ${EFFORTS.map(e => `<option ${e === c.effort ? "selected" : ""}>${e}</option>`).join("")}</select>` : ""}
       ${p === "anthropic" ? `
         <label><input type="checkbox" data-k="fast" ${c.fast ? "checked" : ""}>Fast mode（輸出快約 2.5 倍，但價格 2 倍，預設關）</label>
         <label><input type="checkbox" data-k="code" ${c.code ? "checked" : ""}>用 Python 驗算數值題（更準，每組多幾秒）</label>` : ""}
@@ -176,8 +177,14 @@ function importSettings(text) {
   let d;
   try { d = JSON.parse(text); } catch { toast("❌ 設定檔格式錯誤"); return false; }
   const known = ["keys", "cfg", "sid", "split", "rememberKeys", "tStart", "tEnd", "notes", "sysPrompt"];
-  if (!d || typeof d !== "object" || Array.isArray(d) || (d.format !== "exam-ai-settings" && !known.some(k => k in d))) {
+  if (!d || typeof d !== "object" || Array.isArray(d) ||
+      (d.format === "exam-ai-settings" ? d.version !== 1 : !known.some(k => k in d))) {
     toast("❌ 設定檔格式錯誤");
+    return false;
+  }
+  const hasExistingKey = keys.all().some(p => keys.get(p));
+  if (hasExistingKey && d.keys && typeof d.keys === "object" && !Array.isArray(d.keys) &&
+      !confirm("匯入會覆蓋這台裝置目前的 keys 與設定，確定要繼續？")) {
     return false;
   }
   if (!SHARED_ORIGIN && typeof d.rememberKeys === "boolean") {
@@ -185,7 +192,7 @@ function importSettings(text) {
     $("#rememberKeys").checked = keys.remember();
   }
   if (d.cfg && typeof d.cfg === "object" && !Array.isArray(d.cfg)) {
-    const efforts = new Set(["low", "medium", "high", "xhigh", "max"]);
+    const efforts = new Set(EFFORTS);
     for (const p in DEFAULT_CFG) {
       if (!Object.prototype.hasOwnProperty.call(d.cfg, p)) continue;
       const src = d.cfg[p];
@@ -236,7 +243,8 @@ function initSettings() {
     const f = e.target.files && e.target.files[0];
     e.target.value = "";
     if (!f) return;
-    importSettings(await f.text());
+    try { importSettings(await f.text()); }
+    catch (err) { toast("❌ 匯入失敗：" + (err && err.message || "讀取失敗")); }
   };
   for (const id of ["tStart", "tEnd", "notes", "sid"]) {
     const el = $("#" + id); const v = store.get(id, null); if (v !== null) el.value = v;
