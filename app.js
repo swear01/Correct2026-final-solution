@@ -172,6 +172,42 @@ function initSettings() {
   $("#originWarn").classList.toggle("hidden", !SHARED_ORIGIN);
 }
 
+// ======================= import / export settings =======================
+const SETTINGS_FIELDS = ["tStart", "tEnd", "notes", "sid"];
+function exportSettings(withKeys) {
+  if (withKeys && !confirm("匯出的檔案會含有明文 API key，拿到檔案的人都能用你的額度。確定要匯出？")) return;
+  const out = { app: "examai-settings", version: 1, cfg, split: useSplit(), sysPrompt: $("#sysPrompt").value };
+  for (const id of SETTINGS_FIELDS) out[id] = $("#" + id).value;
+  if (withKeys) { out.keys = {}; for (const p of keys.all()) if (keys.get(p)) out.keys[p] = keys.get(p); }
+  const json = JSON.stringify(out, null, 2);
+  if (IS_APP) { copy(json); toast(withKeys ? "已複製設定（含 key）到剪貼簿" : "已複製設定到剪貼簿"); return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  a.download = withKeys ? "examai-settings-with-keys.json" : "examai-settings.json";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function importSettings(text) {
+  let s; try { s = JSON.parse(text); } catch { return toast("❌ 不是有效的設定（JSON 格式錯誤）"); }
+  if (!s || s.app !== "examai-settings") return toast("❌ 這不是本 App 匯出的設定");
+  if (s.cfg && typeof s.cfg === "object") {
+    for (const p in DEFAULT_CFG) if (s.cfg[p] && typeof s.cfg[p] === "object") cfg[p] = { ...DEFAULT_CFG[p], ...cfg[p], ...s.cfg[p] };
+    saveCfg();
+  }
+  if (typeof s.split === "boolean") store.set("split", s.split);
+  if (typeof s.sysPrompt === "string" && s.sysPrompt.trim()) store.set("sysPrompt", s.sysPrompt);
+  for (const id of SETTINGS_FIELDS) if (typeof s[id] === "string") store.set(id, s[id]);
+  let nKeys = 0;
+  if (s.keys && typeof s.keys === "object") for (const p of keys.all()) if (typeof s.keys[p] === "string" && s.keys[p].trim()) { keys.set(p, s.keys[p].trim()); nKeys++; }
+  sessionStorage.setItem("eai_afterImport", "1");               // reopen on the settings tab
+  alert(nKeys ? `已匯入設定和 ${nKeys} 把 key。` : "已匯入設定（檔案裡沒有 key，保留這台裝置原本的 key）。");
+  location.reload();
+}
+$("#btnExport").onclick = () => exportSettings(false);
+$("#btnExportKeys").onclick = () => exportSettings(true);
+$("#btnImportFile").onclick = () => $("#importPick").click();
+$("#importPick").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (f) importSettings(await f.text()); };
+$("#btnImportText").onclick = () => { const t = $("#importText").value.trim(); if (t) importSettings(t); };
+
 // ======================= personal parameters =======================
 function computeParams(sid) {
   const digits = (sid || "").replace(/\D/g, "");
@@ -734,6 +770,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
   navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {});
   const t = store.get("tab", "shoot");
   showTab(t === "settings" ? "shoot" : t);
-  if (!enabledProviders().length) showTab("settings");
+  if (!enabledProviders().length || sessionStorage.getItem("eai_afterImport")) showTab("settings");
+  sessionStorage.removeItem("eai_afterImport");
   if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

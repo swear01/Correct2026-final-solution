@@ -80,9 +80,14 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("*/*");
-                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
-                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                startActivityForResult(Intent.createChooser(i, "選擇題目照片或 PDF"), REQ_FILE);
+                boolean json = String.join(",", p.getAcceptTypes()).contains("json");   // settings import
+                if (json) {
+                    i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "application/octet-stream"});
+                } else {
+                    i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
+                    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
+                startActivityForResult(Intent.createChooser(i, json ? "選擇設定檔" : "選擇題目照片或 PDF"), REQ_FILE);
             }
         } catch (Exception e) {
             Toast.makeText(this, "無法開啟：" + e.getMessage(), Toast.LENGTH_LONG).show();

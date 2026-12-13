@@ -147,6 +147,22 @@
     <textarea id="notes" rows="8" placeholder="例如：G_N 的 row 編號依 1130 講義…；BSC mixture 寫法…"></textarea>
   </details>
 
+  <div class="card">
+    <h2>匯入 / 匯出設定</h2>
+    <div class="muted">包含供應商、模型、學號、時間、筆記、系統提示。網頁版會下載成 .json 檔，App 裡會複製到剪貼簿。</div>
+    <div class="row" style="margin-top:6px">
+      <button id="btnExport">📤 匯出（不含 key）</button>
+      <button id="btnExportKeys">📤 匯出（含 key）</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button id="btnImportFile">📥 從檔案匯入</button>
+      <input id="importPick" type="file" accept=".json,application/json,text/plain" class="hidden">
+    </div>
+    <textarea id="importText" rows="3" class="mono" style="font-size:12px;margin-top:6px" placeholder="或把匯出的設定貼在這裡"></textarea>
+    <button id="btnImportText" style="margin-top:6px">📥 匯入貼上的設定</button>
+    <div class="muted">匯入時，檔案裡有 key 就一起寫進來（覆蓋這台裝置原本的 key），沒有 key 的就保留原本的。</div>
+  </div>
+
   <details class="card">
     <summary>系統提示（進階）</summary>
     <textarea id="sysPrompt" rows="14" class="mono" style="font-size:12px"></textarea>
