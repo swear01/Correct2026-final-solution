@@ -158,6 +158,7 @@ public class LocalServer {
             if (method.equals("GET") && (path.equals("/") || path.equals("/index.html"))) { asset(out, "viewer.html", "text/html; charset=utf-8"); return; }
             if (method.equals("GET") && path.equals("/viewer.js")) { asset(out, "viewer.js", "text/javascript; charset=utf-8"); return; }
             if (method.equals("GET") && path.equals("/render.js")) { asset(out, "render.js", "text/javascript; charset=utf-8"); return; }
+            if (method.equals("GET") && path.equals("/katex.min.js")) { asset(out, "katex.min.js", "text/javascript; charset=utf-8"); return; }
             if (method.equals("GET") && path.equals("/icon.svg")) { asset(out, "icon.svg", "image/svg+xml"); return; }
 
             if (path.equals("/state") || path.equals("/cmd")) {

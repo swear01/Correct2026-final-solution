@@ -55,6 +55,7 @@ public class ServerTest {
         };
         check("viewer page served without PIN", get.apply("/", null).statusCode() == 200 && get.apply("/", null).body().contains("viewer.js"));
         check("render.js served", get.apply("/render.js", null).body().contains("boardHTML"));
+        check("katex served", get.apply("/katex.min.js", null).body().contains("renderToString"));
         check("no PIN -> 401", get.apply("/state", null).statusCode() == 401);
         check("wrong PIN -> 401", get.apply("/state", "000000".equals(pin) ? "111111" : "000000").statusCode() == 401);
         HttpResponse<String> st = get.apply("/state", pin);

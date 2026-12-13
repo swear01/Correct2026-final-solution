@@ -50,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7   # v6.0.3+ handles SHA-256 repositories like this one
       - name: Collect site files
-        run: mkdir _site && cp index.html render.js app.js calc-worker.js sw.js manifest.webmanifest icon.svg _site/
+        run: mkdir _site && cp index.html katex.min.js render.js app.js calc-worker.js sw.js manifest.webmanifest icon.svg _site/
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

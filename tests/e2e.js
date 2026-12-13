@@ -53,16 +53,14 @@ async function mock(ctx, log, opts = {}) {
   });
   await ctx.route("https://api.openai.com/**", async r => {
     const body = JSON.parse(r.request().postData());
-    const sys = body.messages.find(m => m.role === "system").content;
-    const u = body.messages.find(m => m.role === "user");
-    const user = u.content.filter(c => c.type === "text").map(c => c.text).join("\n");
-    const [kind, text] = pick(sys, user);
-    log.push({ p: "openai", kind, user, tools: (body.tools || []).map(t => t.function.name), toolResult: (body.messages.find(m => m.role === "tool") || {}).content });
-    if (kind === "q" && body.tools && !body.messages.some(m => m.role === "tool")) {   // first round: ask to run code
-      const call = { index: 0, id: "call_1", type: "function", function: { name: "js", arguments: JSON.stringify({ code: "12901234n * 317171717n % 1000000000n" }) } };
-      return r.fulfill({ status: 200, headers: CORS, body: `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] } }] })}\n\ndata: [DONE]\n\n` });
-    }
-    await r.fulfill({ status: 200, headers: CORS, body: chat(text) });
+    const u = body.input[0];
+    const user = u.content.filter(c => c.type === "input_text").map(c => c.text).join("\n");
+    const [kind, text] = pick(body.instructions, user);
+    log.push({ p: "openai", kind, user, url: r.request().url(), effort: body.reasoning && body.reasoning.effort, tools: (body.tools || []).map(t => t.type), types: u.content.map(c => c.type) });
+    const evs = [{ type: "response.created" }, { type: "response.code_interpreter_call.in_progress" }, { type: "response.code_interpreter_call_code.delta", delta: "print(1)" }];
+    for (const ch of text.match(/[\s\S]{1,10}/g)) evs.push({ type: "response.output_text.delta", delta: ch });
+    evs.push({ type: "response.completed", response: {} });
+    await r.fulfill({ status: 200, headers: CORS, body: sse(evs) });
   });
 }
 
@@ -118,12 +116,12 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   check("ID rule read off the page → N computed exactly", rows[3] && rows[3].ans === "847372114" && rows[4].ans === "001110110" && rows[5].ans === "211012111", JSON.stringify(rows[3]));
   check("params table shows the rule and the paper's example check", /213214321/.test(await p.innerText("#paramTable")) && /範例驗算相符/.test(await p.innerText("#paramTable")), await p.innerText("#paramTable"));
   check("answers in question order", JSON.stringify(Object.keys(rows).map(Number)) === "[3,4,5,72,77,89,90,92,99]", Object.keys(rows).join(","));
-  check("LaTeX stripped from answers", rows[72].ans === "BSC(13/27)", rows[72].ans);
+  check("LaTeX kept in answers, compared as text", rows[72].ans === "\\(BSC(13/27)\\)" && await p.evaluate(a => ER.plain(a), rows[72].ans) === "BSC(13/27)", rows[72].ans);
   check("unreadable question marked", rows[99].unclear);
-  check("page sent whole (no split)", log.filter(l => l.types).every(l => JSON.stringify(l.types) === '["image","text"]'), JSON.stringify(log.filter(l => l.types).map(l => l.types)));
+  check("page sent whole (no split)", log.filter(l => l.types).every(l => /^\["(input_)?image","(input_)?text"\]$/.test(JSON.stringify(l.types))), JSON.stringify(log.filter(l => l.types).map(l => l.types)));
   const qReq = log.find(l => l.kind === "q");
-  const tq = log.find(l => l.p === "openai" && l.toolResult);
-  check("GPT's js tool ran in the sandbox", tq && tq.toolResult === "539198778", JSON.stringify(log.filter(l => l.p === "openai").map(l => [l.kind, l.tools, l.toolResult])));
+  const gq = log.find(l => l.p === "openai" && l.kind === "q");
+  check("GPT: Responses API with reasoning + code interpreter", gq && gq.url === "https://api.openai.com/v1/responses" && gq.effort === "medium" && gq.tools.join() === "code_interpreter" && gq.types.join() === "input_image,input_text", JSON.stringify(gq && { ...gq, user: "" }));
   check("question request carries params and shared context", /847372114/.test(qReq.user) && /都是 BSC/.test(qReq.user), qReq.user.slice(0, 200));
 
   // 2) answer sheet: same shutter, triaged as a sheet → transcription → verdicts → auto formatting
@@ -145,6 +143,15 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   check("format request lists the box layout", fmtReq && /4 格/.test(fmtReq.user) && /0\.5394/.test(fmtReq.user), fmtReq && fmtReq.user);
   check("photos spread over both providers", new Set(log.filter(l => l.kind !== "fmt").map(l => l.p)).size === 2, JSON.stringify(log.map(l => l.p + ":" + l.kind)));
   check("board shows the table", (await p.$$("#answersGrid table.cmp tr")).length === 11);
+  const rich = await p.evaluate(() => {
+    const d = document.createElement("div");
+    d.innerHTML = ER.rich("| s | e |\n|---|---|\n| 101 | $e_1$ |\n| 011 | 00100 |\n$$H=\\begin{bmatrix}1&0\\\\0&1\\end{bmatrix}$$\n```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><script>window.__x=1</script><circle cx=\"5\" cy=\"5\" r=\"4\"/></svg>\n```\n<img src=x onerror=\"window.__x=2\">");
+    document.body.append(d);
+    return { th: d.querySelectorAll("table.md th").length, td: d.querySelectorAll("table.md td").length, mtable: !!d.querySelector("math mtable"), fig: !!d.querySelector("img.fig"), raw: d.querySelectorAll("img").length, script: !!d.querySelector("script") };
+  });
+  await p.waitForTimeout(300);
+  check("Markdown table, LaTeX matrix and SVG figure rendered", rich.th === 2 && rich.td === 4 && rich.mtable && rich.fig, JSON.stringify(rich));
+  check("answer HTML is escaped, SVG cannot run script", rich.raw === 1 && !rich.script && !(await p.evaluate(() => window.__x)));
 
   // published to the computer viewer, without keys
   await p.waitForTimeout(1300);
@@ -190,8 +197,14 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
     await c5.route("https://opencode.ai/**", async r => {
       const body = JSON.parse(r.request().postData());
       const sys = body.messages[0].content, user = body.messages[1].content.filter(c => c.type === "text").map(c => c.text).join("");
-      oc.push({ url: r.request().url(), auth: r.request().headers()["authorization"], session: r.request().headers()["x-opencode-session"], model: body.model, types: body.messages[1].content.map(c => c.type), detail: body.messages[1].content.some(c => c.image_url && "detail" in c.image_url) });
-      await r.fulfill({ status: 200, headers: CORS, body: chat(pick(sys, user)[1]) });
+      const toolMsg = body.messages.find(m => m.role === "tool");
+      oc.push({ url: r.request().url(), auth: r.request().headers()["authorization"], session: r.request().headers()["x-opencode-session"], model: body.model, types: body.messages[1].content.map(c => c.type), detail: body.messages[1].content.some(c => c.image_url && "detail" in c.image_url), tools: (body.tools || []).map(t => t.function.name), toolResult: toolMsg && toolMsg.content });
+      const [kind, text] = pick(sys, user);
+      if (kind === "q" && body.tools && !toolMsg) {   // first round: ask to run code
+        const call = { index: 0, id: "call_1", type: "function", function: { name: "js", arguments: JSON.stringify({ code: "12901234n * 317171717n % 1000000000n" }) } };
+        return r.fulfill({ status: 200, headers: CORS, body: `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [call] } }] })}\n\ndata: [DONE]\n\n` });
+      }
+      await r.fulfill({ status: 200, headers: CORS, body: chat(text) });
     });
     await c5.addInitScript(() => { const f = window.fetch; window.__gem = 0; window.fetch = (u, o) => { if (String(u).includes("generativelanguage")) window.__gem++; return f(u, o); }; });
     await c5.route("https://generativelanguage.googleapis.com/**", async r => {
@@ -210,6 +223,8 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
     await idle(p5);
     const o = oc.find(x => x.types.length) || {};
     check("OpenCode Go: endpoint, bearer key, model, session header", o.url === "https://opencode.ai/inference/go/openai/v1/chat/completions" && o.auth === "Bearer oc-test" && o.model === "hy4-flash" && /^ses_examai_/.test(o.session || ""), JSON.stringify(o));
+    const tr = oc.find(x => x.toolResult);
+    check("OpenCode's js tool ran in the sandbox", tr && tr.toolResult === "539198778", JSON.stringify(oc.map(x => [x.tools, x.toolResult])));
     check("OpenCode: image sent whole, without detail", JSON.stringify(o.types) === '["image_url","text"]' && !o.detail, JSON.stringify(o));
     const st = await p5.evaluate(() => ({ done: groups.every(g => g.runs[0].status === "done"), gem: window.__gem, rows: boardState().rows.length }));
     check("Gemini 429 limit 0: not retried, job moved to OpenCode", st.done && st.rows > 0 && st.gem <= 2, JSON.stringify(st));

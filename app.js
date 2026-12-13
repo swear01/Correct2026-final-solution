@@ -34,9 +34,9 @@ const DEFAULT_SYS = `你是台大「錯誤更正碼」課程的頂尖助教，�
 規則：
 1. 回答照片中「題號完整出現」的每一題，依題號順序，一題寫完再寫下一題。不要寒暄、不要重述題目、不要寫推導過程。
 2. 答案要簡短、格式標準化：數字照題目要求的位數或科學記號；向量、集合、多項式寫在一行；多個值用「, 」分隔。
-3. 不要用 LaTeX 或 Markdown 數學語法，用一般文字和 Unicode 符號（α、ε、x^3、x_1、⊕、≤）。
+3. 排版（畫面會渲染）：簡單答案用一般文字和 Unicode（α、ε、x^3、⊕、≤）。矩陣、分數、上下標複雜的式子用 LaTeX：行內 $...$，大的（矩陣）用 $$...$$。要填表格的題目用 Markdown 表格（| a | b |，第二行 |---|---|），照題目表格的列與欄。
 4. 題目用到學號算出的個人參數時，用程式提供的數值；沒有提供就依題目的規定，用學號自己算（要非常小心算對）。有程式執行工具就用它算數值（大數、有限體、機率），不要心算。
-5. 畫圖題（Tanner graph、trellis、電路、樹）把圖改成文字：列出所有邊（如「子0-甲0, 子1-甲1」）、節點值、邊上的機率。
+5. 畫圖題（Tanner graph、trellis、電路、樹、狀態圖）：先用文字列出所有邊（如「c0-v0, c1-v1」）、節點值、邊上的值，再附一張簡單的 SVG 圖（\`\`\`svg 區塊，<svg> 要有 xmlns 和 viewBox，寬 ≤ 600，只用 line、circle、rect、path、text，黑線白底，字要標清楚）。
 6. 證明題給可以直接抄的精簡完整證明（每步一個等號或不等號，附極短中文理由），可以多行。
 7. 不確定講義的記號時，用最標準的慣例作答，信心標「中」或「低」，並在答案下一行寫「註：…」說明採用的慣例。
 8. 照片可能是考場匆忙拍的：歪斜、陰影、反光、被手擋住、印刷偏淡，紙上也可能有學生的筆跡。以印刷的題目為準，忽略手寫。題目看不清楚、或只拍到一半，就寫「答案：看不清楚」，信心標「低」。
@@ -54,7 +54,7 @@ const SHEET_SYS = `你是精準的手寫辨識員。照片是學生已經寫了�
 
 規則：
 1. 照片中看得到題號的每一題都要列出，依題號順序。學生沒寫的題目寫「答案：（空白）」。
-2. 原樣照抄：學生寫 14/27 就寫 14/27，寫錯也照抄。不要用 LaTeX，用一般文字（ε、α、γ^5、x_1）。
+2. 原樣照抄：學生寫 14/27 就寫 14/27，寫錯也照抄。一般文字（ε、α、γ^5、x_1）；矩陣可以用 LaTeX $$...$$；表格欄位用 Markdown 表格（| a | b |，第二行 |---|---|）。
 3. 字跡看不清楚就寫最可能的讀法，後面加「(?)」。
 4. 印刷的文字不是答案，被劃掉的字不要抄。`;
 
@@ -80,7 +80,7 @@ const FMT_SYS = `你是答案卷抄寫助理。照片是學生的答案卷。下
 ### <題號>
 答案：<照答案卷版面排好的內容，可以多行>
 
-不要用 LaTeX，用一般文字。只輸出給你的那幾題。`;
+表格用 Markdown 表格（| a | b |，第二行 |---|---|）；矩陣、分數可以用 LaTeX（$...$、$$...$$）；圖要附 \`\`\`svg 區塊（有 xmlns、viewBox，黑線白底）並用文字列出要畫的邊和標記。只輸出給你的那幾題。`;
 
 // ======================= storage =======================
 const store = {
@@ -462,7 +462,7 @@ const PROVIDER_RUN = {
     }
   },
 
-  openai(o) { return openaiCompat(o, "https://api.openai.com/v1/chat/completions", "openai"); },
+  openai(o) { return openaiResponses(o); },
   // OpenCode sends no CORS headers, so this works in the Android app (file:// page with
   // universal access) but a normal browser blocks it.
   opencode(o) { return openaiCompat(o, "https://opencode.ai/inference/go/openai/v1/chat/completions", "opencode"); },
@@ -511,6 +511,31 @@ function anthropicFetch(body, signal) {
 // GPT and OpenCode get a `js` tool that runs in the sandbox worker on this device.
 const JS_TOOL = { type: "function", function: { name: "js", description: "在手機上的沙盒執行 JavaScript，回傳最後一個運算式的值和 console.log 輸出。支援 BigInt。用來驗算數值（大數、mod、有限體、機率、矩陣），不能用網路。",
   parameters: { type: "object", properties: { code: { type: "string", description: "JavaScript 程式碼" } }, required: ["code"] } } };
+// GPT: Responses API, which allows reasoning together with tools (chat/completions refuses
+// function tools with reasoning_effort) and has a hosted Python sandbox.
+async function openaiResponses(o) {
+  const content = o.parts.map(x => x.kind === "pdf"
+    ? { type: "input_file", filename: "exam.pdf", file_data: `data:${x.mime};base64,${x.data}` }
+    : { type: "input_image", image_url: `data:${x.mime};base64,${x.data}`, detail: "high" });
+  content.push({ type: "input_text", text: o.text });
+  const body = { model: o.cfg.model, stream: true, instructions: o.system, input: [{ role: "user", content }] };
+  if (o.cfg.effort) body.reasoning = { effort: o.cfg.effort };
+  if (o.cfg.code) body.tools = [{ type: "code_interpreter", container: { type: "auto" } }];
+  const resp = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST", signal: o.signal,
+    headers: { "content-type": "application/json", authorization: "Bearer " + keys.get("openai") },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) throw await httpErr(resp);
+  for await (const ev of sse(resp)) {
+    if (ev.type === "response.output_text.delta") o.onText(ev.delta || "");
+    else if (ev.type === "response.code_interpreter_call_code.delta") o.onThink(ev.delta || "");
+    else if (ev.type === "response.code_interpreter_call.in_progress") o.onThink("\n[驗算] ");
+    else if (ev.type === "error") throw new Error(ev.message || (ev.error && ev.error.message) || "stream error");
+    else if (ev.type === "response.failed") throw new Error((ev.response && ev.response.error && ev.response.error.message) || "response failed");
+  }
+}
+
 async function openaiCompat(o, url, p) {
   const content = o.parts.map(x => x.kind === "pdf"
     ? { type: "file", file: { filename: "exam.pdf", file_data: `data:${x.mime};base64,${x.data}` } }
