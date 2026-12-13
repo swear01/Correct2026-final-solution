@@ -71,25 +71,13 @@ const ER = (() => {
     if (pos.size) box.querySelectorAll(".rx").forEach(el => { const x = pos.get(key(el)); if (x) el.scrollLeft = x; });
     return true;
   }
-  // Wide screens: a too-wide answer (LaTeX, a table) takes two grid columns; every row gets a
-  // height span so the grid packs like masonry. Then anything still too wide shrinks to fit (down
-  // to 55%) and beyond that scrolls sideways.
+  // An answer (wide LaTeX, a table) a little too wide is shrunk to fit, down to 55%; wider ones scroll.
   function fit(box) {
-    const body = box.querySelector("table.cmp > tbody"), grid = body && getComputedStyle(body).display === "grid";
-    const cols = grid ? getComputedStyle(body).gridTemplateColumns.split(" ").length : 1;
-    box.querySelectorAll("table.cmp > tbody > tr").forEach(tr => {
-      tr.classList.remove("span2"); tr.style.gridRowEnd = "";
-      const rx = tr.querySelector(".rx"); if (!rx) return;
-      rx.style.zoom = "";
-      if (grid && cols > 1 && rx.scrollWidth > rx.clientWidth * 1.1) tr.classList.add("span2");
-    });
     box.querySelectorAll(".rx").forEach(el => {
       el.style.zoom = "";
       const w = el.clientWidth, sw = el.scrollWidth;
       if (w && sw > w + 1) el.style.zoom = Math.max(0.55, w / sw).toFixed(3);
     });
-    if (grid) box.querySelectorAll("table.cmp > tbody > tr").forEach(tr => { tr.style.gridRowEnd = `span ${Math.ceil(tr.getBoundingClientRect().height / 4)}`; });
-    box.querySelectorAll("img").forEach(im => { if (!im.complete) im.addEventListener("load", () => fit(box), { once: true }); });   // heights change once figures load
   }
   let fitT; addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeout(() => document.querySelectorAll("#answersGrid").forEach(fit), 150); });
 
