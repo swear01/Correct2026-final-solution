@@ -144,6 +144,9 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   check("photos spread over both providers", new Set(log.filter(l => l.kind !== "fmt").map(l => l.p)).size === 2, JSON.stringify(log.map(l => l.p + ":" + l.kind)));
   const rt = await p.innerText("#answersGrid .retake").catch(() => "");
   check("unreadable page flagged for retake, with its printed page number", /重拍 答案卷 第 9 頁.*下半部模糊/.test(rt), rt);
+  const miss = await p.evaluate(() => { const keep = photos.map(p => [p.page, p.total]); photos.forEach(p => { if (p.type === "q") { p.page = "3"; p.total = 4; } });
+    const m = missingPages(); photos.forEach((p, i) => { [p.page, p.total] = keep[i]; }); return m; });
+  check("question pages not photographed are listed", JSON.stringify(miss) === "[1,2,4]", JSON.stringify(miss));
   const shown = await p.evaluate(() => boardState().rows.filter(r => r.ans || r.copy).length);
   check("board lists only answered questions, no student column", (await p.$$("#answersGrid table.cmp tr")).length === shown && !(await p.$("#answersGrid td.stu")), shown);
   check("a question the student got wrong is shown in red", (await p.$$("#answersGrid tr.wrong")).length === (await p.evaluate(() => boardState().rows.filter(r => r.verdict === "bad" && (r.ans || r.copy)).length)) && (await p.$$("#answersGrid tr.wrong")).length > 0);

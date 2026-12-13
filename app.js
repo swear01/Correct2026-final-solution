@@ -32,10 +32,10 @@ const DEFAULT_SYS = `你是台大「錯誤更正碼」課程的頂尖助教，�
 信心：高 / 中 / 低
 
 規則：
-1. 回答照片中「題號完整出現」的每一題，依題號順序，一題寫完再寫下一題。不要寒暄、不要重述題目、不要寫推導過程。
+1. 回答照片中「題號完整出現」的每一題，依題號順序，一題寫完再寫下一題。不要寒暄、不要重述題目、不要寫推導過程。「答案：」後面只放最終結果，不加前言、理由或驗證說明。
 2. 答案要簡短、格式標準化：數字照題目要求的位數或科學記號；向量、集合、多項式寫在一行；多個值用「, 」分隔。
 3. 排版（畫面會渲染）：簡單答案用一般文字和 Unicode（α、ε、x^3、⊕、≤）。矩陣、分數、上下標複雜的式子用 LaTeX：行內 $...$，大的（矩陣）用 $$...$$。要填表格的題目用 Markdown 表格（| a | b |，第二行 |---|---|），照題目表格的列與欄。
-4. 題目用到學號算出的個人參數時，用程式提供的數值；沒有提供就依題目的規定，用學號自己算（要非常小心算對）。有程式執行工具就用它算數值（大數、有限體、機率），不要心算。
+4. 題目用到學號算出的個人參數時，用程式提供的數值；沒有提供就依題目的規定，用學號自己算（要非常小心算對）。有程式執行工具就用它算數值（大數、有限體、機率），不要心算；工具看不到照片，只能算你讀出的數字。
 5. 畫圖題（Tanner graph、trellis、電路、樹、狀態圖）：先用文字列出所有邊（如「c0-v0, c1-v1」）、節點值、邊上的值，再附一張簡單的 SVG 圖（\`\`\`svg 區塊，<svg> 要有 xmlns 和 viewBox，寬 ≤ 600，只用 line、circle、rect、path、text，黑線白底，字要標清楚）。
 6. 證明題給可以直接抄的精簡完整證明（每步一個等號或不等號，附極短中文理由），可以多行。
 7. 不確定講義的記號時，用最標準的慣例作答，信心標「中」或「低」，並在答案下一行寫「註：…」說明採用的慣例。
@@ -60,13 +60,14 @@ const SHEET_SYS = `你是精準的手寫辨識員。照片是學生已經寫了�
 
 // One quick call per photo: which kind of page, plus what other pages need from it.
 const TRIAGE_SYS = `你是考卷分類員。看這張照片，只輸出一個 JSON 物件，不要任何其他文字、不要 code block：
-{"type": "...", "page": "...", "retake": "...", "questions": "...", "context": "...", "params": ...}
+{"type": "...", "page": "...", "total": "...", "retake": "...", "questions": "...", "context": "...", "params": ...}
 
 - type：
   "題目卷"：印刷的題目（就算有學生的計算草稿也算）。
   "答案卷"：專門作答的欄位、格子、表格，題目文字很少或沒有（可能有學生手寫的答案）。
   "題目卷+作答"：題目旁邊就是作答空間，而且學生已經在上面寫了答案。
 - page：考卷上印的頁碼（例如 "3"），看不到就 ""。
+- total：考卷有印總頁數就寫（例如「第 3 頁／共 8 頁」寫 "8"），沒有就 ""。
 - retake：這張要不要重拍。有題目或答案欄因為模糊、失焦、反光、太暗、被切掉、被手擋住而讀不出來，就寫簡短原因和位置（例如「下半部模糊」「右邊被切掉」）；整頁都讀得清楚就寫 ""。
 - questions：照片中看得到的題號範圍，例如 "1-12"。
 - context：作答「其他頁」會用到的全卷共用資訊，精簡照抄：符號定義、常數、題組共用的設定（例如「第 20–30 題都用這個 H 矩陣」）、作答格式規定。沒有就 ""。
@@ -74,6 +75,14 @@ const TRIAGE_SYS = `你是考卷分類員。看這張照片，只輸出一個 JS
   {"text": "<規則原文，精簡>", "code": "<JavaScript 函式本體>", "example": <題目有附範例就寫 {"sid": "<範例學號>", "vals": {"<參數名>": "<範例值>"}}，沒有就 null>}
   code 會在沙盒裡執行：參數 sid 是學生填的學號字串（例如 "B12901234"），必須 return 陣列 [{"q": <題號>, "name": "<參數名>", "val": "<值，字串>"}, ...]，每個要填的參數一項。大數一律用 BigInt，位數照規定補零，符號（α、ᾱ…）照考卷寫法。不能用網路。
   這頁沒有學號規則就寫 null。`;
+
+// Short per-provider additions to the question prompt, for each model's known habits
+const PROVIDER_NOTE = {
+  anthropic: "\n\n推理放在思考裡，可見的回覆只輸出上面的格式。需要計算就先呼叫工具，呼叫前不要寫任何文字。",
+  openai: "\n\n不要逐步解說，只回報最終答案。",
+  gemini: "\n\ncode_execution 是純 Python 沙盒，看不到照片：沒有 img、圖片檔可以讀。題目自己看，只把讀出的數字寫進程式計算（有限體可用純 Python 或 sympy）。程式出錯最多重試一次。",
+  opencode: "\n\n需要計算就用 function call 呼叫 js 工具，不要把工具呼叫寫成文字。",
+};
 
 // Rewrite the answers to fix in the layout of the student's answer sheet, ready to copy.
 const FMT_SYS = `你是答案卷抄寫助理。照片是學生的答案卷。下面會給你幾題的正確答案和該題答案欄的版面。請把每題答案整理成「照答案卷的版面可以直接抄上去」的樣子：有幾格就分幾格、哪裡換行就換行、表格照列、圖照答案卷上印好的圖標出要填的位置。不要改變答案的值。
@@ -186,9 +195,9 @@ function initSettings() {
   for (const id of SETTINGS_FIELDS) { const el = $("#" + id); el.value = store.get(id, ""); el.addEventListener("input", () => store.set(id, el.value)); }
   $("#useCode").checked = store.get("code", true);
   $("#useCode").onchange = () => store.set("code", $("#useCode").checked);
-  $("#sysPrompt").value = store.get("sysPrompt", DEFAULT_SYS);
-  $("#sysPrompt").oninput = () => store.set("sysPrompt", $("#sysPrompt").value);
-  $("#btnResetSys").onclick = () => { $("#sysPrompt").value = DEFAULT_SYS; store.set("sysPrompt", DEFAULT_SYS); };
+  $("#sysPrompt").value = store.get("sysPrompt2", null) ?? DEFAULT_SYS;   // v1.24: old saved copies were just the old default
+  $("#sysPrompt").oninput = () => store.set("sysPrompt2", $("#sysPrompt").value === DEFAULT_SYS ? null : $("#sysPrompt").value);
+  $("#btnResetSys").onclick = () => { $("#sysPrompt").value = DEFAULT_SYS; store.set("sysPrompt2", null); };
   $("#originWarn").classList.toggle("hidden", !SHARED_ORIGIN);
 }
 
@@ -213,7 +222,7 @@ function importSettings(text) {
     for (const p in DEFAULT_CFG) if (s.cfg[p] && typeof s.cfg[p] === "object") cfg[p] = { ...DEFAULT_CFG[p], ...cfg[p], ...s.cfg[p] };
     saveCfg();
   }
-  if (typeof s.sysPrompt === "string" && s.sysPrompt.trim()) store.set("sysPrompt", s.sysPrompt);
+  if (typeof s.sysPrompt === "string" && s.sysPrompt.trim()) store.set("sysPrompt2", s.sysPrompt === DEFAULT_SYS ? null : s.sysPrompt);
   for (const id of SETTINGS_FIELDS) if (typeof s[id] === "string") store.set(id, s[id]);
   let nKeys = 0;
   if (s.keys && typeof s.keys === "object") for (const p of keys.all()) if (typeof s.keys[p] === "string" && s.keys[p].trim()) { keys.set(p, s.keys[p].trim()); nKeys++; }
@@ -672,6 +681,7 @@ async function triage(item) {
       item.qs = typeof j.questions === "string" ? j.questions : "";
       item.page = typeof j.page === "string" || typeof j.page === "number" ? String(j.page).trim() : "";
       item.retake = typeof j.retake === "string" ? j.retake.trim() : "";
+      item.total = /^\d+$/.test(String(j.total ?? "").trim()) ? +String(j.total).trim() : 0;
       if (j.params && typeof j.params === "object") { store.set("paramRule", j.params); await refreshParams(); }
       idb.put(item).catch(() => {}); renderThumbs();
       return;
@@ -734,7 +744,7 @@ async function start(g, r) {
         const parts = (await Promise.all(items.map(x => toParts(x)))).flat();
         r.text = ""; r.think = "";
         await PROVIDER_RUN[r.p]({
-          system: g.sys || $("#sysPrompt").value, parts, text: g.sys === SHEET_SYS || g.sys === FMT_SYS ? g.scope : userText(g.scope),
+          system: g.sys || $("#sysPrompt").value + (PROVIDER_NOTE[r.p] || ""), parts, text: g.sys === SHEET_SYS || g.sys === FMT_SYS ? g.scope : userText(g.scope),
           cfg: { ...cfg[r.p], code: store.get("code", true) }, signal: r.ctrl.signal, session: `ses_examai_${DEVICE}_g${g.id}`,
           onText: t => { bump(); r.text += t; dirty(g); }, onThink: t => { bump(); r.think += t; dirty(g); },
         });
@@ -761,7 +771,7 @@ async function start(g, r) {
     }
     const next = enabledProviders().find(p => !tried.has(p));
     if (!next) { r.status = "err"; r.err = `${PROVIDERS[r.p].name}：${lastErr.message}`; r.t1 = Date.now(); dirty(g); return; }
-    r.note = `${PROVIDERS[r.p].name} 失敗（${String(lastErr.message).slice(0, 50)}），改用 ${PROVIDERS[next].name}`;
+    r.note = lastErr.message === "沒有答案" ? `${PROVIDERS[r.p].name} 回覆裡沒有答案，改用 ${PROVIDERS[next].name} 重做` : `${PROVIDERS[r.p].name} 失敗（${String(lastErr.message).slice(0, 50)}），改用 ${PROVIDERS[next].name}`;
     r.p = next; dirty(g);
   }
 }
@@ -773,6 +783,15 @@ function toParts(item) {
 const CONF = { 高: 3, 中: 2, "": 2, 低: 1 };
 const unclear = a => /看不清|不完整|未提供|無法(判斷|得知|作答)/.test(a.ans);
 const rank = a => unclear(a) ? 0 : CONF[a.conf] ?? 2;
+// Question pages not photographed: the printed page numbers seen on question photos vs 1..total
+// (the printed total if any page shows one, else the highest page seen). Answer-sheet pages may be skipped.
+function missingPages() {
+  const qs = photos.filter(p => p.type === "q" || p.type === "both"), seen = new Set(qs.map(p => +p.page).filter(n => n > 0));
+  if (!seen.size) return [];
+  const total = Math.max(...qs.map(p => p.total || 0), ...seen), out = [];
+  for (let i = 1; i <= Math.min(total, 60); i++) if (!seen.has(i)) out.push(i);
+  return out;
+}
 // Everything the phone and the computer viewer show, as plain data.
 function boardState() {
   const ai = new Map(), stu = new Map(), fmt = new Map();
@@ -801,6 +820,7 @@ function boardState() {
   return {
     params: p ? { list: p.list } : null,
     sheet: stu.size > 0, rows, photos: photos.length,
+    missing: missingPages(),
     retake: photos.map((p, i) => p.retake ? { n: i + 1, kind: p.type === "sheet" ? "答案卷" : "題目卷", page: p.page || "", why: p.retake } : null).filter(Boolean),
     jobs: groups.map(g => { const r = g.runs[0] || {}; return { id: g.id, title: g.title, who: r.p ? PROVIDERS[r.p].name : "", status: r.status, secs: secs(r), err: r.err, note: r.note }; }),
     raw: groups.map(g => { const r = g.runs[0] || {}; return { id: g.id, title: g.title, text: r.text || r.think || "" }; }),

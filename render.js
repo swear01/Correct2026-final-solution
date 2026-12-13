@@ -105,7 +105,8 @@ const ER = (() => {
       (r.copy ? `<div class="copy rx">${rich(r.copy)}</div>` : r.ans ? `<div class="ans rx">${rich(r.ans)}</div>` : "…") +
 (r.note ? `<div class="conf">${esc(r.note)}</div>` : "") + `</td></tr>`).join("");
     // photos the AI could not read: retake these first
-    const retake = (s.retake || []).map(x => `<div class="retake">📷 重拍 ${x.kind}${x.page ? ` 第 ${esc(x.page)} 頁` : ""}（第 ${x.n} 張）：${esc(x.why)}</div>`).join("");
+    const missing = (s.missing || []).length ? `<div class="retake">📷 沒拍到 題目卷 第 ${s.missing.join("、")} 頁</div>` : "";
+    const retake = missing + (s.retake || []).map(x => `<div class="retake">📷 重拍 ${x.kind}${x.page ? ` 第 ${esc(x.page)} 頁` : ""}（第 ${x.n} 張）：${esc(x.why)}</div>`).join("");
     return `<div class="card">${retake}${jobs ? `<div>${jobs}</div>` : ""}${notes}${errs}
       ${list.length ? `<table class="cmp">${rows}</table>
       <div class="foot"><button data-a="rerun" class="mini">🔁 重跑</button></div>` : ""}
