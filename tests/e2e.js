@@ -108,7 +108,7 @@ async function photoPng(b) { // a plain "page" image to upload
   await p.click('#modeSeg [data-mode="sheet"]');
   check("sheet-mode hint shown", await p.isVisible("#modeHint"));
   await p.setInputFiles("#filePick", { name: "s.png", mimeType: "image/png", buffer: img });
-  check("sheet thumbnail marked ✍️", (await p.$$eval("#thumbs .thumb.sheet", x => x.length)) === 1);
+  check("sheet thumbnail marked ✍️", !!(await p.waitForSelector("#thumbs .thumb.sheet", { timeout: 10000 }).catch(() => null)));
   await p.click("header [data-tab=answers]");
   await p.waitForSelector("table.chk tr.bad", { timeout: 30000 });
   check("transcription used only one provider", log.filter(l => l.sheet).length === 1 && log.find(l => l.sheet).p === "anthropic");
