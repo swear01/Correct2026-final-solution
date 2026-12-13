@@ -10,7 +10,7 @@ const $ = s => document.querySelector(s);
 const PROVIDERS = {
   anthropic: { name: "Claude",   keyHint: "sk-ant-…" },
   openai:    { name: "GPT",      keyHint: "sk-…" },
-  gemini:    { name: "Gemini",   keyHint: "AIza…" },
+  gemini:    { name: "Gemini",   keyHint: "AIza…（AI Studio）或 Vertex key" },
   deepseek:  { name: "DeepSeek", keyHint: "sk-…" },
   // DeepSeek through OpenCode's relay (opencode.ai console key, not an official DeepSeek key).
   opencode:  { name: "DeepSeek (OpenCode)", keyHint: "OpenCode key" },
@@ -18,7 +18,7 @@ const PROVIDERS = {
 const DEFAULT_CFG = {
   anthropic: { on: true,  model: "claude-opus-5-5", effort: "medium", fast: false, code: true },
   openai:    { on: false, model: "gpt-6.1-terra",   effort: "medium" },
-  gemini:    { on: false, model: "gemini-4-neon" },
+  gemini:    { on: false, model: "gemini-4-neon", endpoint: "auto" },
   deepseek:  { on: false, model: "deepseek-flash" },
   opencode:  { on: false, model: "deepseek-v4.1-flash" },
 };
@@ -127,6 +127,9 @@ function renderProviders() {
       </div>
       ${"effort" in c ? `<label>思考深度（越低越快）</label><select data-k="effort">
         ${["low", "medium", "high", "xhigh", "max"].map(e => `<option ${e === c.effort ? "selected" : ""}>${e}</option>`).join("")}</select>` : ""}
+      ${p === "gemini" ? `<label>端點</label><select data-k="endpoint">
+        ${[["auto", "自動（AIza… 開頭走 AI Studio，其他走 Vertex）"], ["studio", "AI Studio（generativelanguage）"], ["vertex", "Vertex AI express（aiplatform）"]]
+          .map(([v, t]) => `<option value="${v}" ${v === c.endpoint ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
       ${p === "anthropic" ? `
         <label><input type="checkbox" data-k="fast" ${c.fast ? "checked" : ""}>Fast mode（輸出快約 2.5 倍，但價格 2 倍，預設關）</label>
         <label><input type="checkbox" data-k="code" ${c.code ? "checked" : ""}>用 Python 驗算數值題（更準，每組多幾秒）</label>` : ""}
@@ -318,7 +321,7 @@ async function httpErr(resp) {
   // "limit: 0"), or a daily quota that is used up.
   if (resp.status === 429 && /limit:\s*0\b|PerDay|insufficient_quota|exceeded your current quota/i.test(t)) {
     e.fatal = true;
-    if (/limit:\s*0\b/.test(t)) e.message = `HTTP 429：這個模型在你的方案沒有額度（limit 0）。免費層的 key 請把模型改成 gemini-4-hydrogen，或幫 key 的專案綁定 billing。原始訊息：${m}`;
+    if (/limit:\s*0\b/.test(t) && /free_tier/i.test(t)) e.message = `HTTP 429：這個模型在你的方案沒有額度（limit 0）。免費層的 key 請把模型改成 gemini-4-hydrogen、幫 key 的專案綁定 billing，或改用 Vertex API key。原始訊息：${m}`;
   }
   return e;
 }
@@ -385,10 +388,15 @@ const PROVIDER_RUN = {
   async gemini(o) {
     const parts = o.parts.map(p => ({ inline_data: { mime_type: p.mime, data: p.data } }));
     parts.push({ text: o.text });
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(o.cfg.model)}:streamGenerateContent?alt=sse`;
+    const key = keys.get("gemini"), model = encodeURIComponent(o.cfg.model);
+    // Vertex AI express mode takes the same request body; it has no "-latest" aliases,
+    // so the model ID must name a concrete version (e.g. gemini-4-neon).
+    const url = geminiVertex(o.cfg, key)
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:streamGenerateContent?alt=sse`
+      : `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
     const resp = await fetch(url, {
       method: "POST", signal: o.signal,
-      headers: { "content-type": "application/json", "x-goog-api-key": keys.get("gemini") },
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: o.system }] }, contents: [{ role: "user", parts }] }),
     });
     if (!resp.ok) throw await httpErr(resp);
@@ -399,6 +407,7 @@ const PROVIDER_RUN = {
     }
   },
 };
+function geminiVertex(c, key) { return c.endpoint === "vertex" || (c.endpoint !== "studio" && !/^AIza/.test(key)); }
 function anthropicFetch(body, signal) {
   return fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", signal,

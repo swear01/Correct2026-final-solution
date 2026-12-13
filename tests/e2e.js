@@ -187,6 +187,18 @@ async function photoPng(b) { // a plain "page" image to upload
     check("Gemini 429 limit 0 is not retried", gemFetches === 1, `${gemFetches} fetches`);
     const gErr = await p5.innerText("#answersGrid");
     check("Gemini 429 limit 0 explains the free tier", /gemini-4-hydrogen/.test(gErr), gErr.slice(0, 400));
+    // a Vertex AI key (not AIza…) goes to the Vertex express endpoint, same body
+    const vx = [];
+    await c5.route("https://aiplatform.googleapis.com/**", async r => {
+      vx.push({ url: r.request().url(), key: r.request().headers()["x-goog-api-key"] });
+      await r.fulfill({ status: 200, headers: CORS, body: `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "OK" }] } }] })}\n\n` });
+    });
+    const vOut = await p5.evaluate(async () => {
+      keys.set("gemini", "AQ.vertex-test"); let t = "";
+      await PROVIDER_RUN.gemini({ system: "s", parts: [], text: "OK?", cfg: cfg.gemini, onText: x => t += x, onThink() {} });
+      return t;
+    });
+    check("Vertex key → aiplatform endpoint", vOut === "OK" && vx[0] && vx[0].url === "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse" && vx[0].key === "AQ.vertex-test", JSON.stringify(vx));
     check("no page errors (OpenCode/Gemini)", e5.length === 0, e5.join("\n"));
     await c5.close();
   }

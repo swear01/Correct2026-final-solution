@@ -91,7 +91,7 @@
 |---|---|---|---|
 | **Claude** | `claude-opus-5-5` | 數學推導和證明穩；Fast mode 輸出快約 2.5 倍；可以開 Python 驗算數值題（density evolution、Zech table、有限體） | Fast mode 價格是兩倍 |
 | **GPT** | `gpt-6.1-terra` | OpenAI 文件寫它擅長快速的視覺推理；適合當第二意見 | 最難的題目可以改用 `gpt-6.3-astra`，但比較慢 |
-| **Gemini** | `gemini-4-neon` | 文件寫它是前沿等級、完成速度快 | 這版程式沒有設定思考深度。**免費層不能用**（沒綁 billing 的 key 一定回 429 `limit: 0`），免費 key 請把模型改成 `gemini-4-hydrogen` |
+| **Gemini** | `gemini-4-neon` | 文件寫它是前沿等級、完成速度快；AI Studio key（`AIza…`）和 Vertex AI key 都能用，設定裡的「端點」預設自動判斷 | 這版程式沒有設定思考深度。AI Studio 的**免費層不能用** `gemini-4-neon`（一定回 429 `limit: 0`），請改 `gemini-4-hydrogen` 或改用 Vertex key。Vertex 沒有 `gemini-flash-latest` 這類別名（會 404），要寫具體版本 |
 | **DeepSeek** | `deepseek-flash` | 便宜；V4.1 Flash 支援圖片 | 讀圖和難題的能力可能比較弱，建議只當額外參考 |
 | **DeepSeek (OpenCode)** | `deepseek-v4.1-flash` | 用 OpenCode console 的 key，不用官方 DeepSeek 帳號；支援圖片 | **只能在 Android App 用**：OpenCode 沒開 CORS，網頁版瀏覽器會擋。`deepseek-v4-pro` 比較強但不收圖片，`deepseek-v4.1-flash-free` 只限 OpenCode 自己的程式使用 |
 
