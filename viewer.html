@@ -74,8 +74,6 @@
   img.fig { cursor:zoom-in; } img.fig.zoom { position:fixed; inset:0; width:100vw; height:100vh; max-width:none; object-fit:contain; z-index:99; border-radius:0; margin:0; cursor:zoom-out; }
 </style>
 <style>
-  #pinBox { max-width:340px; margin:18vh auto; text-align:center; }
-  #pin { font-size:32px; letter-spacing:8px; text-align:center; }
   .bigParams td { font-size:17px; }
 </style>
 </head>
@@ -85,13 +83,8 @@
   <div class="sp"><span id="conn" class="muted"></span></div>
 </header>
 <main>
-  <section id="pinBox" class="card">
-    <h2>輸入手機上顯示的 PIN</h2>
-    <input id="pin" inputmode="numeric" maxlength="6" autocomplete="off" autofocus>
-    <div id="pinErr" style="color:var(--bad);margin-top:8px"></div>
-  </section>
-  <section id="main" class="hidden">
-    <div class="card"><table class="params mono bigParams" id="paramTable"></table><div id="summary" class="muted"></div></div>
+  <section id="main">
+    <div class="card"><div id="summary" class="muted"></div></div>
     <div id="answersGrid"></div>
     <div id="noAns" class="muted" style="text-align:center;padding:30px">還沒有答案。在手機上拍題目，答案會自動出現在這裡。</div>
     <div class="card">

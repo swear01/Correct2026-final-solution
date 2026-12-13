@@ -16,10 +16,10 @@
   header { position:sticky; top:0; z-index:5; background:#0b0d11; display:flex; align-items:stretch; border-bottom:1px solid #222; }
   header button { background:none; border-radius:0; padding:12px 14px; color:var(--mut); }
   header button.on { color:var(--fg); box-shadow:inset 0 -3px 0 var(--acc); }
-  header .sp { flex:1; display:flex; align-items:center; justify-content:flex-end; padding-right:6px; }
-  #pcDot { font-size:12px; margin-right:8px; color:var(--mut); }
-  main { padding:4px 12px 60px; max-width:1100px; margin:auto; }
-  .card { background:var(--card); border-radius:12px; padding:12px; margin:10px 0; }
+  header .sp { flex:1; min-width:0; display:flex; align-items:center; justify-content:flex-end; padding-right:6px; }
+  #pcDot { font-size:12px; margin-right:4px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  main { padding:0 8px 60px; max-width:1100px; margin:auto; }
+  .card { background:var(--card); border-radius:12px; padding:8px 10px; margin:6px 0; }
   h2 { font-size:15px; margin:0 0 6px; }
   label { display:block; color:var(--mut); font-size:13px; margin:8px 0 3px; }
   input, textarea, select { width:100%; background:#0f1115; color:var(--fg); border:1px solid #2a2f3a; border-radius:8px; padding:8px; font:inherit; }
@@ -55,7 +55,7 @@
   .params td { padding:1px 10px 1px 0; }
   /* answers */
   table.cmp { width:100%; border-collapse:collapse; font-size:15px; }
-  table.cmp th, table.cmp td { border-bottom:1px solid #2a2f3a; padding:6px 4px; vertical-align:top; text-align:left; white-space:pre-wrap; word-break:break-word; }
+  table.cmp th, table.cmp td { border-bottom:1px solid #2a2f3a; padding:3px 4px; vertical-align:top; text-align:left; white-space:pre-wrap; word-break:break-word; }
   table.cmp th { color:var(--mut); font-weight:500; font-size:13px; }
   table.cmp td.q { font-weight:700; color:var(--acc); width:2.6em; }
   tr.agree td.q { color:var(--ok); }
@@ -73,7 +73,7 @@
   .katex math[display="block"] { margin:4px 0; overflow-x:auto; max-width:100%; }
   table.cmp { table-layout:fixed; width:100%; } table.cmp td.q { white-space:nowrap; }
   .rx { overflow-x:auto; max-width:100%; } table.md td, table.md th { white-space:nowrap; word-break:normal; }
-  table.cmp th.q { width:2.2em; } table.cmp th.stu { width:34%; }
+  table.cmp th.q { width:2.2em; } .foot { text-align:right; margin-top:4px; } table.cmp th.stu { width:34%; }
   img.fig { cursor:zoom-in; } img.fig.zoom { position:fixed; inset:0; width:100vw; height:100vh; max-width:none; object-fit:contain; z-index:99; border-radius:0; margin:0; cursor:zoom-out; }
 </style>
 </head>
@@ -107,18 +107,13 @@
 
 <!-- ===================== 答案 ===================== -->
 <section id="tab-answers" class="hidden">
-  <div class="card hidden" id="pcLink"></div>
-  <div class="card">
-    <div class="row">
-      <div style="flex:2"><label>學號</label><input id="sid" class="mono" placeholder="B12901234" autocapitalize="characters" autocomplete="off"></div>
-    </div>
-    <table class="params mono" id="paramTable"></table>
-  </div>
   <div id="answersGrid"></div>
   <div id="noAns" class="muted" style="text-align:center;padding:30px">還沒有答案</div>
   <div class="card">
-    <div class="row">
-      <input id="askText" placeholder="追問，例如「99 題重算」" style="flex:3">
+    <input id="sid" class="mono" placeholder="學號" aria-label="學號" autocapitalize="characters" autocomplete="off">
+    <table class="params mono" id="paramTable"></table>
+    <div class="row" style="margin-top:8px">
+      <input id="askText" placeholder="追問" aria-label="追問" style="flex:3">
       <button id="btnAsk" style="flex:1">送出</button>
     </div>
   </div>

@@ -94,19 +94,20 @@ const ER = (() => {
   //   jobs: [{ id, title, who, status, secs, err, note }], raw: [{ id, title, text }] }
   function boardHTML(s, rawOpen) {
     const icon = { bad: "❌", unsure: "⚠️", blank: "⬜", noai: "…", ok: "✓" };
-    const jobs = s.jobs.map(j => `<span class="st ${j.status}" ${j.status === "err" ? `data-retry="${j.id}" title="重送"` : ""}>${esc(j.title)} ${j.status === "run" ? "⏳" : j.status === "done" ? "✓" : "✗🔁"} ${j.secs}s</span>`).join("");
+    const jobs = s.jobs.filter(j => j.status !== "done").map(j => `<span class="st ${j.status}" ${j.status === "err" ? `data-retry="${j.id}" title="重送"` : ""}>${esc(j.title)} ${j.status === "run" ? "⏳" : j.status === "done" ? "✓" : "✗🔁"} ${j.secs}s</span>`).join("");
     const notes = s.jobs.filter(j => j.status === "run" && j.note).map(j => `<div class="warn">${esc(j.title)}：${esc(j.note)}</div>`).join("");
     const errs = s.jobs.filter(j => j.status === "err" && j.err).map(j => `<div class="errline">${esc(j.title)}：${esc(j.err)}</div>`).join("");
     const n = v => s.rows.filter(r => r.verdict === v).length;
-    const redo = s.rows.filter(r => (r.verdict === "bad" || r.verdict === "unsure") && r.note !== "學號計算").length;
+    const redo = s.rows.filter(r => (r.verdict === "bad" || r.verdict === "unsure") && !r.sid).length;
     const sum = !s.sheet ? "" : `<div class="chksum">❌ ${n("bad")}・⚠️ ${n("unsure")}・⬜ ${n("blank")}・✓ ${n("ok")}</div>` +
       (redo ? `<button data-a="judge" class="pri" style="margin:2px 0 8px">🤖 重算 ${redo} 題</button>` : "");
     const rows = s.rows.map(r => `<tr class="${r.verdict || ""}${r.unclear ? " unclear" : ""}"><td class="q">${r.q}</td><td>` +
       (r.copy ? `<div class="copy rx">${rich(r.copy)}</div>` : r.ans ? `<div class="ans rx">${rich(r.ans)}</div>` : "…") +
       (r.conf === "低" && !r.unclear ? ` <span class="conf">信心低</span>` : "") + (r.note ? `<div class="conf">${esc(r.note)}</div>` : "") + `</td>` +
       (s.sheet ? `<td class="stu">${r.verdict ? icon[r.verdict] + " " : ""}<div class="rx">${rich(r.stu || "")}</div></td>` : "") + `</tr>`).join("");
-    return `<div class="card"><div>${jobs}</div>${notes}${errs}${sum}
-      ${s.rows.length ? `<table class="cmp"><tr><th class="q">#</th><th>答案 <button data-a="copy" class="mini">📋</button></th>${s.sheet ? `<th class="stu">我寫的</th>` : ""}</tr>${rows}</table>` : ""}
+    return `<div class="card">${jobs ? `<div>${jobs}</div>` : ""}${notes}${errs}${sum}
+      ${s.rows.length ? `<table class="cmp">${s.sheet ? `<tr><th class="q"></th><th>答案</th><th class="stu">我寫的</th></tr>` : ""}${rows}</table>
+      <div class="foot"><button data-a="copy" class="mini">📋 複製</button></div>` : ""}
       ${s.raw.length ? `<details ${rawOpen ? "open" : ""}><summary>原文</summary>${s.raw.map(x => `<div class="raw"><b>${esc(x.title)}</b>\n${esc(x.text)}</div>`).join("")}</details>` : ""}</div>`;
   }
 

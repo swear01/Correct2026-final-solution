@@ -1,7 +1,6 @@
 package tw.ecc.examai;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -14,8 +13,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -26,37 +23,26 @@ import java.util.concurrent.Executors;
 /**
  * Tiny read-only HTTP server so a computer on the phone's hotspot can watch the answers.
  * Serves viewer.html / viewer.js / render.js from assets, the latest answer snapshot at
- * GET /state, and forwards POST /cmd (retry / follow-up) to the page. Every data route
- * needs the 6-digit PIN shown on the phone. API keys are never part of anything served.
+ * GET /state, and forwards POST /cmd (retry / follow-up) to the page. Only connections that
+ * arrive over the phone's hotspot or USB tethering are served (not Wi-Fi or mobile data),
+ * so there is no PIN. API keys are never part of anything served.
  */
 public class LocalServer {
     public interface CommandHandler { void onCommand(String json); }
 
     static final int PORT = 8080;
-    private static final int MAX_FAILS = 10;
-    private static final long LOCKOUT_MS = 60_000;
 
     private final Context ctx;
     private final CommandHandler handler;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
-    private final String pin;
     private volatile ServerSocket socket;
     private volatile String state = "{}";
     private volatile long version = 0;
     private volatile long lastSeen = 0;
-    private int fails = 0;
-    private long lockedUntil = 0;
 
     public LocalServer(Context ctx, CommandHandler handler) {
         this.ctx = ctx;
         this.handler = handler;
-        SharedPreferences prefs = ctx.getSharedPreferences("server", Context.MODE_PRIVATE);
-        String p = prefs.getString("pin", null);
-        if (p == null) {
-            p = String.format(Locale.ROOT, "%06d", new SecureRandom().nextInt(1_000_000));
-            prefs.edit().putString("pin", p).apply();
-        }
-        this.pin = p;
     }
 
     public void start() {
@@ -88,7 +74,7 @@ public class LocalServer {
     public volatile Map<String, String> netKinds = new HashMap<>();
 
     public String infoJson() {
-        StringBuilder sb = new StringBuilder("{\"port\":").append(PORT).append(",\"pin\":\"").append(pin).append("\",\"ips\":[");
+        StringBuilder sb = new StringBuilder("{\"port\":").append(PORT).append(",\"ips\":[");
         List<String[]> ips = ipv4s(netKinds);
         for (int i = 0; i < ips.size(); i++) sb.append(i > 0 ? "," : "").append('"').append(ips.get(i)[0]).append('"');
         sb.append("],\"ifs\":[");   // interface names, so the app can label hotspot / Wi-Fi / USB
@@ -144,16 +130,15 @@ public class LocalServer {
             String method = rl[0], target = rl[1];
             String path = target.contains("?") ? target.substring(0, target.indexOf('?')) : target;
             String query = target.contains("?") ? target.substring(target.indexOf('?') + 1) : "";
-            String givenPin = "";
             int len = 0;
             for (int i = 1; i < lines.length; i++) {
                 int k = lines[i].indexOf(':');
                 if (k < 0) continue;
                 String name = lines[i].substring(0, k).trim().toLowerCase(Locale.ROOT), val = lines[i].substring(k + 1).trim();
-                if (name.equals("x-pin")) givenPin = val;
                 if (name.equals("content-length")) try { len = Integer.parseInt(val); } catch (NumberFormatException ignored) { }
             }
             OutputStream out = s.getOutputStream();
+            if (!viaTether(s.getLocalAddress())) { send(out, 403, "text/plain", "hotspot only".getBytes(StandardCharsets.UTF_8)); return; }
 
             if (method.equals("GET") && (path.equals("/") || path.equals("/index.html"))) { asset(out, "viewer.html", "text/html; charset=utf-8"); return; }
             if (method.equals("GET") && path.equals("/viewer.js")) { asset(out, "viewer.js", "text/javascript; charset=utf-8"); return; }
@@ -162,9 +147,6 @@ public class LocalServer {
             if (method.equals("GET") && path.equals("/icon.svg")) { asset(out, "icon.svg", "image/svg+xml"); return; }
 
             if (path.equals("/state") || path.equals("/cmd")) {
-                int auth = checkPin(givenPin);
-                if (auth == 429) { send(out, 429, "text/plain", "locked".getBytes(StandardCharsets.UTF_8)); return; }
-                if (auth != 200) { send(out, 401, "text/plain", "bad pin".getBytes(StandardCharsets.UTF_8)); return; }
                 lastSeen = System.currentTimeMillis();
                 if (method.equals("GET") && path.equals("/state")) {
                     long v = -1;
@@ -188,13 +170,12 @@ public class LocalServer {
         } catch (Exception ignored) { }
     }
 
-    private synchronized int checkPin(String given) {
-        long now = System.currentTimeMillis();
-        if (now < lockedUntil) return 429;
-        boolean ok = MessageDigest.isEqual(given.getBytes(StandardCharsets.UTF_8), pin.getBytes(StandardCharsets.UTF_8));
-        if (ok) { fails = 0; return 200; }
-        if (++fails >= MAX_FAILS) { fails = 0; lockedUntil = now + LOCKOUT_MS; }
-        return 401;
+    /** The connection came in on a hotspot / USB tethering address (or loopback, for adb and tests). */
+    private boolean viaTether(InetAddress local) {
+        if (local.isLoopbackAddress()) return true;
+        String a = local.getHostAddress();
+        for (String[] ip : ipv4s(netKinds)) if (ip[0].equals(a)) return ip[2].equals("ap") || ip[2].equals("usb");
+        return false;
     }
 
     private static String readHead(InputStream in) throws Exception {

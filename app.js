@@ -272,8 +272,8 @@ function paramsText() {
   return "（學生沒有提供學號）";
 }
 function renderParams() {
-  const p = computeParams(), esc = ER.esc;
-  $("#paramTable").innerHTML = (p ? p.list.map(x => `<tr><td>${x.q ?? ""} ${esc(x.name)}</td><td><b>${esc(x.val)}</b></td></tr>`).join("") : "") +
+  const esc = ER.esc;
+  $("#paramTable").innerHTML =                                     // values already show up as answers
     (paramCache.example.startsWith("⚠️") ? `<tr><td colspan=2 class="warn">${esc(paramCache.example)}</td></tr>` : "") +
     (paramCache.err ? `<tr><td colspan=2 class="warn">${esc(paramCache.err)}</td></tr>` : "");
 }
@@ -710,6 +710,9 @@ async function start(g, r) {
         });
         clearInterval(watch);
         if (myRun !== r.runId) return;
+        // a question reply with no parsable answer (e.g. a model that can't see images, or a tool call
+        // written out as text) is a failure, so the next provider gets the photo
+        if (!g.sys && ![...ER.parseAnswers(r.text)].length) throw new Error("沒有答案");
         r.status = "done"; r.note = ""; r.t1 = Date.now(); dirty(g); return;
       } catch (e) {
         clearInterval(watch);
@@ -752,10 +755,10 @@ function boardState() {
     }
   }
   const p = computeParams();
-  if (p) for (const x of p.list) if (x.q) ai.set(+x.q, { ans: x.val, conf: "", note: "學號計算", gid: 0 });
+  if (p) for (const x of p.list) if (x.q) ai.set(+x.q, { ans: x.val, conf: "", note: "", gid: 0 });     // gid 0: computed from the student ID
   const rows = [...new Set([...ai.keys(), ...stu.keys()])].sort((a, b) => a - b).map(q => {
     const a = ai.get(q), s = stu.get(q);
-    const row = { q, ans: a ? a.ans : "", conf: a ? a.conf : "", note: a ? a.note : "", unclear: !!a && unclear(a), copy: fmt.has(q) && (!a || fmt.get(q).gid > a.gid) ? fmt.get(q).ans : "" };
+    const row = { q, ans: a ? a.ans : "", conf: a ? a.conf : "", note: a ? a.note : "", sid: !!a && a.gid === 0, unclear: !!a && unclear(a), copy: fmt.has(q) && (!a || fmt.get(q).gid > a.gid) ? fmt.get(q).ans : "" };
     if (s) {
       const written = !ER.BLANK.test(s.ans.replace(/\s/g, ""));
       row.stu = written ? s.ans : "（沒寫）"; row.fmt = s.fmt || "";
@@ -793,7 +796,7 @@ function formatForSheet(need) {
 // Re-solve the questions where the student and the AI disagree, with every question photo.
 function judge() {
   if (!enabledProviders().length) return toast("⚙️ 還沒設定 API key");
-  const rows = boardState().rows.filter(c => (c.verdict === "bad" || c.verdict === "unsure") && c.note !== "學號計算");
+  const rows = boardState().rows.filter(c => (c.verdict === "bad" || c.verdict === "unsure") && !c.sid);
   if (!rows.length) return;
   const qp = photos.filter(p => p.type !== "sheet").map(p => p.id);
   const list = rows.map(c => `第 ${c.q} 題：學生寫「${c.stu}」；AI 先前答「${c.ans}」`).join("\n");
@@ -856,8 +859,8 @@ $("#btnClearAll").onclick = async () => {
 
 // ======================= computer viewer (Android app only) =======================
 // The app's Java side runs a tiny HTTP server on the phone (port 8080: Android apps can't
-// listen below 1024). A computer on the phone's hotspot opens http://<phone-ip>:8080, types
-// the 6-digit PIN, and sees the same answer table. API keys never leave the phone.
+// listen below 1024). A computer on the phone's hotspot opens http://<phone-ip>:8080 and
+// sees the same answer table; only hotspot / USB connections are served. API keys never leave the phone.
 let lastPublish = 0, publishDirty = true;
 function markPublish() { publishDirty = true; }
 function publish() {
@@ -877,15 +880,11 @@ window.remoteCmd = json => {
 function renderServerInfo() {
   if (!IS_APP) return;
   let info; try { info = JSON.parse(AndroidBridge.serverInfo()); } catch { return; }
-  const box = $("#pcLink"); box.classList.remove("hidden");
   const kinds = info.kinds || [];
-  // hotspot / USB first; if there is one, hide the rest
-  const good = info.ips.filter((_, i) => kinds[i] === "ap" || kinds[i] === "usb");
-  const ips = good.length ? good : info.ips;
+  // only hotspot / USB addresses: a computer can't reach the phone over other networks
+  const ips = info.ips.filter((_, i) => kinds[i] === "ap" || kinds[i] === "usb");
   const seen = info.lastSeenMs >= 0 && info.lastSeenMs < 5000;
-  box.innerHTML = `<div class="row"><div style="flex:3">💻 <b class="mono">${ips.map(ip => `http://${ip}:${info.port}`).join("<br>") || "開熱點"}</b></div>
-    <div style="flex:1;text-align:right">PIN <b class="mono" style="font-size:22px">${info.pin}</b></div></div>${seen ? `<div class="muted">✅ 電腦已連線</div>` : ""}`;
-  $("#pcDot").textContent = seen ? "💻✓" : "";
+  $("#pcDot").textContent = ips.length ? `💻 ${ips.map(ip => `${ip}:${info.port}`).join(" ")}${seen ? " ✓" : ""}` : "沒開熱點";
 }
 
 // ======================= misc =======================

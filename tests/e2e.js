@@ -158,7 +158,7 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   const pub = JSON.parse(await p.evaluate(() => window.__pub[window.__pub.length - 1]));
   check("board published to computer", pub.rows && pub.rows.length === 10 && pub.sheet);
   check("no API key in published state", !/sk-ant|sk-test/.test(JSON.stringify(pub)));
-  check("server shows only the hotspot URL", /192\.168\.43\.1:8080/.test(await p.innerText("#pcLink")) && !/10\.61/.test(await p.innerText("#pcLink")));
+  check("server shows only the hotspot URL", /192\.168\.43\.1:8080/.test(await p.innerText("#pcDot")) && !/10\.61/.test(await p.innerText("#pcDot")));
 
   // 3) re-solve the disputed questions (computer command path); the re-solve overrides
   await p.evaluate(() => window.remoteCmd(JSON.stringify({ action: "judge" })));
@@ -182,7 +182,6 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   await pc.route("**/state**", r => r.fulfill({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ v: 1, state: pub }) }));
   await pc.route("**/cmd", r => { cmds.push(r.request().postData()); r.fulfill({ status: 200, body: "ok" }); });
   await pc.goto(base + "viewer.html");
-  await pc.fill("#pin", "123456");
   await pc.waitForSelector("table.cmp tr.bad", { timeout: 10000 });
   check("viewer shows the board", (await pc.$$eval("table.cmp tr.bad", x => x.length)) === 4);
   await pc.click('[data-a="judge"]'); await pc.waitForTimeout(300);
