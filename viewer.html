@@ -79,6 +79,9 @@
   .retake { color:var(--bad); font-weight:700; font-size:16px; margin:2px 0 6px; }
   tr.c-mid { background:#f5b9422a; } tr.c-lo { background:#ff6b6b33; }
   tr.wrong td:not(.q) { color:var(--bad); font-weight:700; }
+  /* wide answers scroll sideways only, by swiping, with no scrollbar; tall math just grows */
+  .rx, .katex math[display="block"] { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; padding-bottom:2px; }
+  .rx::-webkit-scrollbar, .katex math[display="block"]::-webkit-scrollbar { display:none; }
   /* wide screens: the answer list flows into as many ~340px columns as fit */
   @media (min-width: 900px) {
     table.cmp, table.cmp tbody { display:block; }

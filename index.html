@@ -78,6 +78,9 @@
   .retake { color:var(--bad); font-weight:700; font-size:16px; margin:2px 0 6px; }
   tr.c-mid { background:#f5b9422a; } tr.c-lo { background:#ff6b6b33; }
   tr.wrong td:not(.q) { color:var(--bad); font-weight:700; }
+  /* wide answers scroll sideways only, by swiping, with no scrollbar; tall math just grows */
+  .rx, .katex math[display="block"] { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; padding-bottom:2px; }
+  .rx::-webkit-scrollbar, .katex math[display="block"]::-webkit-scrollbar { display:none; }
   /* wide screens: the answer list flows into as many ~340px columns as fit */
   @media (min-width: 900px) {
     table.cmp, table.cmp tbody { display:block; }
@@ -144,6 +147,7 @@
     <div class="muted">勾選的輪流處理照片，失敗自動換下一家</div>
     <div id="provBox"></div>
     <label style="color:var(--fg)"><input type="checkbox" id="useCode">用程式驗算數值</label>
+    <label style="color:var(--fg)"><input type="checkbox" id="autoCheck">另一個 AI 自動複查（改過的答案標黃）</label>
     <div id="originWarn" class="hidden" style="color:var(--warn);font-size:13px;margin-top:8px">⚠️ 網頁版的 key 可能被同網域的其他網頁讀到，考試請用 App</div>
   </div>
 

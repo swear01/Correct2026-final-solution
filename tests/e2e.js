@@ -153,6 +153,11 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
     ER.swap(box, `<table class="cmp"><tr><td class="q">5</td><td><div class="rx" style="max-width:200px">${ER.rich(wide)}</div> </td></tr></table>`);
     const x = box.querySelector(".rx").scrollLeft; box.dataset.html = ""; renderAnswers(); return x; });
   check("a wide table keeps its scroll position when the board redraws", keep === 300, keep);
+  const dis = await p.evaluate(() => { const q = boardState().rows.find(r => r.ans && !r.sid && r.conf === "高");
+    if (!q) return "none";
+    groups.push({ id: 998, title: "🔍 1", photoIds: [photos[0].id], photo: photos[0].id, override: true, runs: [{ status: "done", text: `### ${q.q}\n答案：不同的答案\n信心：高` }] });
+    const r = boardState().rows.find(r => r.q === q.q); groups.pop(); return r.ans + "|" + r.conf; });
+  check("an answer the second AI changed is marked medium (yellow)", dis === "不同的答案|中", dis);
   const shown = await p.evaluate(() => boardState().rows.filter(r => r.ans || r.copy).length);
   check("board lists only answered questions, no student column", (await p.$$("#answersGrid table.cmp tr")).length === shown && !(await p.$("#answersGrid td.stu")), shown);
   check("a question the student got wrong is shown in red", (await p.$$("#answersGrid tr.wrong")).length === (await p.evaluate(() => boardState().rows.filter(r => r.verdict === "bad" && (r.ans || r.copy)).length)) && (await p.$$("#answersGrid tr.wrong")).length > 0);

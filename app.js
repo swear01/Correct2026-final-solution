@@ -195,6 +195,8 @@ function initSettings() {
   for (const id of SETTINGS_FIELDS) { const el = $("#" + id); el.value = store.get(id, ""); el.addEventListener("input", () => store.set(id, el.value)); }
   $("#useCode").checked = store.get("code", true);
   $("#useCode").onchange = () => store.set("code", $("#useCode").checked);
+  $("#autoCheck").checked = store.get("autoCheck", true);
+  $("#autoCheck").onchange = () => store.set("autoCheck", $("#autoCheck").checked);
   $("#sysPrompt").value = store.get("sysPrompt2", null) ?? DEFAULT_SYS;   // v1.24: old saved copies were just the old default
   $("#sysPrompt").oninput = () => store.set("sysPrompt2", $("#sysPrompt").value === DEFAULT_SYS ? null : $("#sysPrompt").value);
   $("#btnResetSys").onclick = () => { $("#sysPrompt").value = DEFAULT_SYS; store.set("sysPrompt2", null); };
@@ -753,7 +755,11 @@ async function start(g, r) {
         // a question reply with no parsable answer (e.g. a model that can't see images, or a tool call
         // written out as text) is a failure, so the next provider gets the photo
         if (!g.sys && ![...ER.parseAnswers(r.text)].length) throw new Error("沒有答案");
-        r.status = "done"; r.note = ""; r.t1 = Date.now(); dirty(g); return;
+        r.status = "done"; r.note = ""; r.t1 = Date.now(); dirty(g);
+        if (g.photo && !g.sys && !g.override && enabledProviders().length > 1 && store.get("autoCheck", true)) {
+          const p = photos.find(x => x.id === g.photo); if (p) rerunPhoto(p, "🔍");
+        }
+        return;
       } catch (e) {
         clearInterval(watch);
         if (myRun !== r.runId) return;                             // superseded by a manual retry
@@ -800,7 +806,13 @@ function boardState() {
     for (const [q, a] of ER.parseAnswers(r.text)) {
       if (g.type === "sheet") stu.set(q, a);
       else if (g.type === "fmt") fmt.set(q, { ans: a.ans, gid: g.id });
-      else { const old = ai.get(q); if (!old || g.override || rank(a) >= rank(old)) ai.set(q, { ...a, gid: g.id }); }
+      else {
+        const old = ai.get(q);
+        if (!old || g.override || rank(a) >= rank(old)) {
+          const changed = g.override && old && old.gid && !ER.same(old.ans, a.ans);     // a second AI disagreed
+          ai.set(q, { ...a, conf: changed && a.conf !== "低" ? "中" : a.conf, gid: g.id });
+        }
+      }
     }
   }
   const p = computeParams();
@@ -894,15 +906,16 @@ function retryGroup(g) {
 }
 // answer every question photo again on a different provider than last time, sending the previous
 // answers along to be checked; the current answers stay on screen until the checked ones replace them
-function rerunAll() {
-  for (const p of photos.filter(p => p.type !== "sheet")) {
-    const prev = groups.filter(g => g.photo === p.id && !g.sys && g.runs[0].text).pop();
-    const used = prev ? prev.runs[0].p : null, en = enabledProviders();
-    const who = en.find(x => x !== used) || used || nextProvider();
-    const old = prev ? [...ER.parseAnswers(prev.runs[0].text)].map(([q, a]) => `${q}. ${a.ans}`).join("\n") : "";
-    addGroup(`🔁 ${photos.indexOf(p) + 1}`, [p.id], (p.kind === "pdf" ? "請回答這份 PDF 裡的所有題目。" : "請回答這張照片裡的題目。") +
-      (old ? `\n另一個 AI 的答案如下，逐題檢查，錯的改正，對的照抄：\n${old}` : ""), { photo: p.id, override: true, runs: [{ p: who }] });
-  }
+// A photo answered again by a different provider, with the previous answers to check (🔁 by hand,
+// 🔍 automatically after each first answer). Answers it changes show yellow on the board.
+function rerunAll() { for (const p of photos.filter(p => p.type !== "sheet")) rerunPhoto(p, "🔁"); }
+function rerunPhoto(p, mark) {
+  const prev = groups.filter(g => g.photo === p.id && !g.sys && g.runs[0].text).pop();
+  const used = prev ? prev.runs[0].p : null, en = enabledProviders();
+  const who = en.find(x => x !== used) || used || nextProvider();
+  const old = prev ? [...ER.parseAnswers(prev.runs[0].text)].map(([q, a]) => `${q}. ${a.ans}`).join("\n") : "";
+  addGroup(`${mark} ${photos.indexOf(p) + 1}`, [p.id], (p.kind === "pdf" ? "請回答這份 PDF 裡的所有題目。" : "請回答這張照片裡的題目。") +
+    (old ? `\n另一個 AI 的答案如下，逐題檢查，錯的改正，對的照抄：\n${old}` : ""), { photo: p.id, override: true, runs: [{ p: who }] });
 }
 function copy(t) {
   if (window.AndroidBridge && AndroidBridge.copy) return AndroidBridge.copy(t);
