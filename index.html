@@ -83,14 +83,12 @@
   .rx::-webkit-scrollbar, .katex math[display="block"]::-webkit-scrollbar { display:none; }
   /* wide screens: the answer list flows into as many ~340px columns as fit */
   @media (min-width: 900px) {
-    table.cmp, table.cmp tbody { display:block; }
-    table.cmp tbody { column-width:340px; column-gap:24px; column-rule:1px solid #2a2f3a; }
-    table.cmp tr { display:flex; break-inside:avoid; border-bottom:1px solid #2a2f3a; }
-    table.cmp th, table.cmp td { border-bottom:0; }
-    table.cmp td.q, table.cmp th.q { flex:none; width:2.6em; }
-    table.cmp td, table.cmp th { flex:1; min-width:0; }
-    table.cmp td.stu, table.cmp th.stu { flex:none; width:40%; }
-    table.cmp tr.wide { column-span:all; }   /* an answer with a table gets the full width */
+    table.cmp, table.cmp > tbody { display:block; }
+    table.cmp > tbody { column-width:340px; column-gap:24px; column-rule:1px solid #2a2f3a; }
+    table.cmp > tbody > tr { display:flex; break-inside:avoid; border-bottom:1px solid #2a2f3a; }
+    table.cmp > tbody > tr > td { border-bottom:0; flex:1; min-width:0; }
+    table.cmp > tbody > tr > td.q { flex:none; width:2.6em; }
+    table.cmp > tbody > tr.wide { column-span:all; }   /* an answer with a table gets the full width */
   }
 </style>
 </head>
