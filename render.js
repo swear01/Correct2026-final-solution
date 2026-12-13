@@ -98,9 +98,9 @@ const ER = (() => {
     const errs = s.jobs.filter(j => j.status === "err" && j.err).map(j => `<div class="errline">${esc(j.title)}：${esc(j.err)}</div>`).join("");
     // confidence as the row tint: none = high, yellow = medium, red = low or unreadable (retake the photo)
     const tint = r => r.unclear || r.conf === "低" ? " c-lo" : r.conf === "中" ? " c-mid" : "";
-    // only questions with an answer; what the student wrote is not shown
+    // only questions with an answer; what the student wrote is not shown, a wrong one turns the answer red
     const list = s.rows.filter(r => r.ans || r.copy);
-    const rows = list.map(r => `<tr class="${r.unclear ? "unclear" : ""}${tint(r)}"><td class="q">${r.q}</td><td>` +
+    const rows = list.map(r => `<tr class="${r.unclear ? "unclear" : ""}${tint(r)}${r.verdict === "bad" ? " wrong" : ""}"><td class="q">${r.q}</td><td>` +
       (r.copy ? `<div class="copy rx">${rich(r.copy)}</div>` : r.ans ? `<div class="ans rx">${rich(r.ans)}</div>` : "…") +
 (r.note ? `<div class="conf">${esc(r.note)}</div>` : "") + `</td></tr>`).join("");
     return `<div class="card">${jobs ? `<div>${jobs}</div>` : ""}${notes}${errs}

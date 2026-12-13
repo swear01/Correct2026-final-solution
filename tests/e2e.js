@@ -144,6 +144,7 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   check("photos spread over both providers", new Set(log.filter(l => l.kind !== "fmt").map(l => l.p)).size === 2, JSON.stringify(log.map(l => l.p + ":" + l.kind)));
   const shown = await p.evaluate(() => boardState().rows.filter(r => r.ans || r.copy).length);
   check("board lists only answered questions, no student column", (await p.$$("#answersGrid table.cmp tr")).length === shown && !(await p.$("#answersGrid td.stu")), shown);
+  check("a question the student got wrong is shown in red", (await p.$$("#answersGrid tr.wrong")).length === (await p.evaluate(() => boardState().rows.filter(r => r.verdict === "bad" && (r.ans || r.copy)).length)) && (await p.$$("#answersGrid tr.wrong")).length > 0);
   const who = await p.evaluate(() => { $("#sname").value = "王小明"; return paramsText(); });
   check("name and ID go to the AI for the name/ID questions", /學生姓名：王小明/.test(who) && /學生學號：/.test(who), who);
   const rich = await p.evaluate(() => {
