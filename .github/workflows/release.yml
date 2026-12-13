@@ -1,0 +1,74 @@
+# On every push to main: deploy the web app to GitHub Pages, then build a signed APK
+# and publish it as a GitHub Release (Obtainium watches the Releases page).
+name: Deploy & Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create releases
+  pages: write      # deploy to Pages
+  id-token: write   # required by deploy-pages
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect site files
+        run: mkdir _site && cp index.html app.js sw.js manifest.webmanifest icon.svg _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+      KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check signing key
+        id: key
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KS_PASS" ]; then
+            echo "::warning::KEYSTORE_B64 / KEYSTORE_PASSWORD secrets are not set; skipping the APK release. See README."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.ok == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install Android SDK packages
+        if: steps.key.outputs.ok == 'true'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - name: Build signed APK
+        if: steps.key.outputs.ok == 'true'
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          KS="$RUNNER_TEMP/release.keystore" VERSION_CODE="${{ github.run_number }}" VERSION_NAME="1.${{ github.run_number }}" ./android/build-apk.sh
+          rm -f "$RUNNER_TEMP/release.keystore"
+      - name: Publish release
+        if: steps.key.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.${{ github.run_number }}" ExamAI.apk \
+            --title "v1.${{ github.run_number }}" \
+            --notes "Automatic build of ${GITHUB_SHA::7}. Install ExamAI.apk, or track this repo in Obtainium." \
+            --target "$GITHUB_SHA" --latest

@@ -34,7 +34,7 @@ const DEFAULT_SYS = `你是台大「錯誤更正碼」課程的頂尖助教，�
 5. 一頁照片可能被切成「上半、下半」兩張圖，中間有重疊；同一題只回答一次，不要重複。
 6. 證明題給可以直接抄的精簡完整證明（每步一個等號或不等號，附極短中文理由），可以多行。
 7. 不確定講義的記號時，用最標準的慣例作答，信心標「中」或「低」，並在答案下一行寫「註：…」說明採用的慣例。若有課程筆記，以筆記為準。
-8. 照片看不清楚就照最合理的判讀作答，信心標「低」。題目只拍到一半就跳過並寫「註：題目不完整」。
+8. 照片可能是考場匆忙拍的：歪斜、旋轉、有陰影、反光、被手指擋住、印刷偏淡，紙上也可能有學生的手寫筆跡。以印刷的題目為準，忽略手寫。照片看不清楚就照最合理的判讀作答，信心標「低」。題目只拍到一半就跳過並寫「註：題目不完整」。
 9. 繁體中文。`;
 
 // ======================= storage =======================
@@ -240,6 +240,15 @@ async function addPhoto(fileOrBlob, src, id) {
     return item;
   } catch (err) { alert("讀取失敗：" + err); }
 }
+// Tap a thumbnail to check sharpness at full size before trusting the answers.
+function preview(im) {
+  const o = document.createElement("div");
+  o.style.cssText = "position:fixed;inset:0;z-index:20;background:#000;overflow:auto;touch-action:pan-x pan-y pinch-zoom";
+  o.innerHTML = `<img src="data:image/jpeg;base64,${im.data}" style="width:100%;display:block"><div style="position:fixed;top:10px;right:10px;display:flex;gap:8px"><button data-x="redo">🔁 重新作答</button><button data-x="close" class="pri">✕ 關閉</button></div>`;
+  o.querySelector('[data-x="close"]').onclick = () => o.remove();
+  o.querySelector('[data-x="redo"]').onclick = () => { o.remove(); answerPhoto(im); showTab("answers"); };
+  document.body.appendChild(o);
+}
 function blobToB64(b) {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = rej; r.readAsDataURL(b); });
 }
@@ -267,7 +276,8 @@ function renderThumbs() {
     const d = document.createElement("div"); d.className = "thumb";
     const up = sync.on && im.src === "local" ? (im.uploaded ? " ☁️" : " ⏳") : "";
     d.innerHTML = (im.kind === "pdf" ? `<div class="pdf">PDF</div>` : `<img src="${im.thumb}">`) + `<span>${i + 1}${up}</span><button>✕</button>`;
-    d.querySelector("button").onclick = () => { photos = photos.filter(x => x !== im); idb.del(im.id).catch(() => {}); renderThumbs(); };
+    d.querySelector("button").onclick = e => { e.stopPropagation(); if (!confirm("刪除這張照片？")) return; photos = photos.filter(x => x !== im); idb.del(im.id).catch(() => {}); renderThumbs(); };
+    if (im.kind === "image") d.onclick = () => preview(im);
     box.appendChild(d);
   });
   $("#photoHint").classList.toggle("hidden", photos.length > 0);
@@ -438,18 +448,49 @@ function addGroup(title, photoIds, scope, provs) {
   groups.push(g); renderAnswers();
   g.runs.forEach(r => start(g, r));
 }
+// Exam-room conditions: flaky Wi-Fi/4G, overloaded APIs (429/5xx/529), and streams that
+// silently hang. Each run retries transient failures with backoff and aborts a stream that
+// has been silent for too long, so nobody has to babysit the retry button.
+const STALL_MS = 100000, MAX_TRIES = 3;
+function transient(e) {
+  if (e.stalled) return true;
+  if (e.name === "TypeError") return true;                       // network dropped / connection reset
+  return [408, 409, 425, 429, 500, 502, 503, 504, 529].includes(e.status) || /overloaded|rate.?limit|timeout|network/i.test(e.message || "");
+}
 async function start(g, r) {
-  Object.assign(r, { status: "run", text: "", think: "", err: null, t0: Date.now(), t1: null, ctrl: new AbortController() });
+  const myRun = (r.runId = (r.runId || 0) + 1);
+  Object.assign(r, { status: "run", text: "", think: "", err: null, t0: Date.now(), t1: null, note: "" });
   dirty(g);
-  try {
-    const items = g.photoIds.map(id => photos.find(p => p.id === id)).filter(Boolean);
-    const parts = (await Promise.all(items.map(x => toParts(x, items.length)))).flat();
-    await PROVIDER_RUN[r.p]({
-      system: $("#sysPrompt").value, parts, text: userText(g.scope), cfg: cfg[r.p], signal: r.ctrl.signal,
-      onText: t => { r.text += t; dirty(g); }, onThink: t => { r.think += t; dirty(g); },
-    });
-    r.status = "done";
-  } catch (e) { r.status = "err"; r.err = e.name === "AbortError" ? "已停止" : e.message; }
+  const items = g.photoIds.map(id => photos.find(p => p.id === id)).filter(Boolean);
+  for (let attempt = 1; attempt <= MAX_TRIES; attempt++) {
+    r.ctrl = new AbortController();
+    let last = Date.now(), stalled = false;
+    const watch = setInterval(() => { if (Date.now() - last > STALL_MS) { stalled = true; r.ctrl.abort(); } }, 2000);
+    const bump = () => { last = Date.now(); };
+    try {
+      const parts = (await Promise.all(items.map(x => toParts(x, items.length)))).flat();
+      r.text = ""; r.think = "";
+      await PROVIDER_RUN[r.p]({
+        system: $("#sysPrompt").value, parts, text: userText(g.scope), cfg: cfg[r.p], signal: r.ctrl.signal,
+        onText: t => { bump(); r.text += t; dirty(g); }, onThink: t => { bump(); r.think += t; dirty(g); },
+      });
+      clearInterval(watch);
+      if (myRun !== r.runId) return;
+      r.status = "done"; r.note = ""; break;
+    } catch (e) {
+      clearInterval(watch);
+      if (myRun !== r.runId) return;                               // superseded by a manual retry
+      if (stalled) { e = new Error("超過 " + STALL_MS / 1000 + " 秒沒有回應"); e.stalled = true; }
+      else if (e.name === "AbortError") { r.status = "err"; r.err = "已停止"; break; }
+      if (attempt < MAX_TRIES && transient(e)) {
+        r.note = `第 ${attempt} 次失敗（${String(e.message).slice(0, 60)}），${attempt * 3} 秒後自動重試…`; dirty(g);
+        await new Promise(s => setTimeout(s, attempt * 3000));
+        if (myRun !== r.runId) return;
+        continue;
+      }
+      r.status = "err"; r.err = e.message;
+    }
+  }
   r.t1 = Date.now(); dirty(g);
 }
 
@@ -541,6 +582,7 @@ function renderGroup(g) {
     const s = Math.round(((r.t1 || Date.now()) - (r.t0 || Date.now())) / 1000);
     return `<span class="st ${r.status}">${PROVIDERS[r.p].name} ${r.status === "run" ? "⏳" : r.status === "done" ? "✓" : "✗"} ${s}s</span>`;
   }).join("");
+  const notes = g.runs.filter(r => r.status === "run" && r.note).map(r => `<div style="color:var(--warn);font-size:13px">${PROVIDERS[r.p].name}：${esc(r.note)}</div>`).join("");
   const errs = g.runs.filter(r => r.err).map(r => `<div style="color:var(--bad);font-size:13px">${PROVIDERS[r.p].name}：${esc(r.err)}</div>`).join("");
   const thinking = g.runs.filter(r => r.status === "run" && !r.text && r.think).map(r =>
     `<div class="muted" style="font-size:12px">${PROVIDERS[r.p].name} 思考中…${esc(r.think.slice(-120))}</div>`).join("");
@@ -550,13 +592,13 @@ function renderGroup(g) {
       ${ph && ph.thumb ? `<img class="gthumb" src="${ph.thumb}">` : ""}
       <div style="flex:3"><h2>${esc(g.title)}</h2><div>${status}</div></div>
       <button data-a="copy" style="flex:none" title="複製">📋</button><button data-a="retry" style="flex:none" title="重送">🔁</button>
-    </div>${errs}${thinking}
+    </div>${notes}${errs}${thinking}
     ${qs.length ? `<table class="cmp"><tr><th>#</th>${multi ? g.runs.map(r => `<th>${PROVIDERS[r.p].name}</th>`).join("") : "<th>答案</th>"}</tr>${rows}</table>` : ""}
     ${g.runs.map(r => `<details data-p="${r.p}" ${openRaw.includes(r.p) ? "open" : ""}><summary>${PROVIDERS[r.p].name} 原文</summary><div class="raw">${esc(r.text || r.think)}</div></details>`).join("")}`;
   el.querySelector('[data-a="copy"]').onclick = () => copy(g.runs.map(r => `【${PROVIDERS[r.p].name}】\n${r.text}`).join("\n\n"));
   el.querySelector('[data-a="retry"]').onclick = () => {
     const provs = enabledProviders();
-    g.runs.forEach(r => r.ctrl && r.ctrl.abort());
+    g.runs.forEach(r => { r.runId = (r.runId || 0) + 1; r.ctrl && r.ctrl.abort(); });
     g.runs = (provs.length ? provs : g.runs.map(r => r.p)).map(p => ({ p }));
     g.runs.forEach(r => start(g, r));
   };

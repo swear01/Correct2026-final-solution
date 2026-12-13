@@ -13,6 +13,15 @@
 1. 考前：打開網頁 → ⚙️ 設定 → 填 API key → 每家按「測試連線」。填學號，第 3–7 題的 N、a、b、c、d 會在本機算好。
 2. 開放 AI 的時間一到（例如 11:30）：在「📷 拍照」分頁對每一頁按快門。每拍一張就自動送出作答，不用等全部拍完。
 3. 到「📝 答案」分頁抄答案。黃色的題號代表各家 AI 答案不一致，要自己判斷，或用最下面的「追問」重問。
+4. 點縮圖可以放大檢查照片清不清楚；拍糊了就重拍，或在放大畫面按「🔁 重新作答」。
+
+### 考場狀況的處理
+
+- 網路斷線、API 過載（429/5xx）：自動重試 3 次，每次間隔 3 秒、6 秒。
+- 某家 AI 卡住：超過 100 秒沒有任何輸出就中止重送，不會一直轉圈。
+- 歪斜、旋轉、陰影、手寫筆跡：prompt 已經要求以印刷的題目為準、忽略手寫。
+- 大張的 A3、橫拍：程式會自動切成兩塊重疊的圖片，小字比較清楚。
+- 頁面重新整理或不小心關掉：照片和答案都存在這台裝置，不會遺失。
 
 > ⚠️ 開放時間之前不要用手機拍照或連網，規則只允許在最後 30 分鐘使用這些裝置。
 
@@ -23,17 +32,37 @@
 3. 兩台裝置都到 ⚙️ 填一樣的 repo、房間名稱、token，勾「啟用同步」，按「測試同步」。如果 repo 是公開的，這一步會警告你。
 4. 電腦勾「這台裝置負責作答」，手機不勾。手機拍照後會上傳，電腦收到就開始作答。
 
-## 部署
+## 部署（自動）
 
-這個 repo 推上 GitHub 後：Settings → Pages → Deploy from branch → `main` / root，就會得到 `https://<你>.github.io/<repo>/`。
-用手機 Chrome 打開，選單 →「加到主畫面」，就會像 App 一樣全螢幕開啟。
+每次 push 到 `main`，GitHub Actions（`.github/workflows/release.yml`）會自動：
 
-## API key 存在哪裡、安全嗎？
+1. 把網頁部署到 GitHub Pages：`https://swear01.github.io/Correct2026-final-solution/`
+2. 建一個簽好章的 APK，發成 GitHub Release（`v1.<編號>`），可以用 [Obtainium](https://github.com/ImranR98/Obtainium) 自動更新。
 
-- 存在瀏覽器的 `localStorage`，只有同一個網域（origin）的網頁讀得到。不會上傳到任何伺服器；GitHub Pages 只提供靜態檔案。
-- 頁面設了 Content-Security-Policy：只允許載入自己的程式碼，只允許連線到 `api.anthropic.com`、`api.openai.com`、`generativelanguage.googleapis.com`、`api.deepseek.com`、`api.github.com`。就算被注入程式碼，也沒辦法把 key 送到別的地方。
-- **注意**：`<你>.github.io` 底下的所有 GitHub Pages 專案共用同一個 origin，所以你在那個網域放的其他網頁也讀得到這些 key。如果你在那裡還放了別的專案，可以改用自訂網域，或關掉「記住 keys」（關掉的話，關閉分頁 key 就清掉）。
-- 建議：每家都開一把考試專用 key 並設花費上限，考完就撤銷。不要跟任何人共用 key（考試規則也禁止共用 AI 帳號）。
+第一次要手動設定一次：
+
+- **Pages**：Settings → Pages → Source 選 **GitHub Actions**。
+- **APK 簽章**：Settings → Secrets and variables → Actions，新增 `KEYSTORE_B64`（keystore 檔的 base64）和 `KEYSTORE_PASSWORD`。沒設的話會跳過 APK，網頁照常部署。每次都要用同一把金鑰，Android 才會接受更新，所以請備份 keystore。
+- 設定好後到 Actions → Deploy & Release → Run workflow 重跑一次。
+
+**Obtainium**：Add App → 貼上這個 repo 的網址 → 存檔。之後有新版本就會自動提示更新。
+
+## API key 怎麼保護
+
+瀏覽器用「origin」（協定 + 網域 + 埠號）隔離資料，路徑不算。所以 `swear01.github.io/A/` 和 `swear01.github.io/B/` 是**同一個 origin**，共用 `localStorage`：你在 `swear01.github.io` 底下的任何其他 Pages 專案，它的 JavaScript 都讀得到這裡存的 key。
+
+依安全程度由高到低：
+
+1. **手機用 APK**：資料存在 App 自己的沙盒，其他 App 和網站都讀不到。最安全，也不用等網頁載入。
+2. **網頁放在獨立的 origin**：例如開一個只放這個專案的 GitHub 組織（`xxx.github.io`），或綁自訂網域。
+3. **在同一個 origin，但那裡沒有其他網頁**：目前就是這種情況。風險不大，但以後如果在 `swear01.github.io` 放了別的東西，就要注意。
+4. **關掉「記住 keys」**：key 只存在這個分頁，關掉就清掉。每次都要重新貼。
+
+不論哪一種都建議：
+
+- 每家開一把考試專用的 key，在後台設**花費上限**，考完就撤銷。
+- 電腦的瀏覽器擴充功能如果有「讀取所有網站」的權限，也讀得到 key。考試用的瀏覽器設定檔不要裝來路不明的擴充功能。
+- 頁面設了 Content-Security-Policy，只能連到這幾家 API 和 GitHub。就算被注入程式碼，也沒辦法把 key 送到別的網站。
 
 ## 供應商比較（2026-12 查的資料，模型 ID 可以在設定裡改）
 
@@ -53,9 +82,9 @@
 - ✅ 同步用的是你自己的私人 repo，只在你自己的裝置之間傳照片，不經過其他人。如果對這點有疑慮，請先問老師或助教；不開同步也能只用手機完成全部流程。
 - ❌ 不要把網址連同 key 傳給同學；每個人的 key 只存在自己的瀏覽器。
 
-## Android APK（選用）
+## Android APK
 
-`android/` 是一個很小的 WebView 外殼，用的是同一份網頁檔案。執行 `android/build-apk.sh` 可以在沒有 Gradle 的情況下建出 APK。大部分情況直接用 PWA 就夠了。
+`android/` 是一個很小的 WebView 外殼，用的是同一份網頁檔案。CI 會自動建置；要在本機建置就執行 `android/build-apk.sh`，不需要 Gradle。
 
 ## 授權
 
