@@ -155,7 +155,9 @@ public class MainActivity extends Activity {
                 if (c == null || lp == null || lp.getInterfaceName() == null) continue;
                 String k = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) ? "vpn"
                     : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) ? "cell"
-                    : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? "wifi"
+                    // Android 15+ registers the phone's own hotspot as a local-only Wi-Fi network:
+                    // NET_CAPABILITY_LOCAL_NETWORK (36), and no INTERNET (12) capability
+                    : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ? (c.hasCapability(36) || !c.hasCapability(12) ? "ap" : "wifi")
                     : c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ? "eth" : "other";
                 m.put(lp.getInterfaceName(), k);
                 for (android.net.LinkProperties st : stacked(lp)) if (st.getInterfaceName() != null) m.put(st.getInterfaceName(), k);

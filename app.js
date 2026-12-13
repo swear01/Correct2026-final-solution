@@ -20,7 +20,7 @@ const PROVIDERS = {
 const DEFAULT_CFG = {
   anthropic: { on: true,  model: "claude-opus-5-5", effort: "medium", code: true },
   openai:    { on: false, model: "gpt-6.1-terra",   effort: "medium", code: true },
-  gemini:    { on: false, model: "gemini-4-neon", endpoint: "auto", code: true },
+  gemini:    { on: false, model: "gemini-4-neon", effort: "high", endpoint: "auto", code: true },
   opencode:  { on: false, model: "hy4-flash", code: true },
 };
 
@@ -273,7 +273,7 @@ function paramsText() {
 function renderParams() {
   const p = computeParams(), r = paramRule(), esc = ER.esc;
   $("#paramTable").innerHTML = (p ? p.list.map(x => `<tr><td>${x.q ?? ""} ${esc(x.name)}</td><td><b>${esc(x.val)}</b></td></tr>`).join("") : "") +
-    (r ? `<tr><td colspan=2 class="muted">規則（AI 從考卷讀到，請核對）：${esc(r.text || (r.N ? `N = 學號 × ${r.N.mult} mod ${r.N.mod}` : ""))}</td></tr>` : `<tr><td class="muted">拍到學號規則那頁後自動計算</td></tr>`) +
+    (r ? `<tr><td colspan=2 class="muted">規則：${esc(r.text || (r.N ? `N = 學號 × ${r.N.mult} mod ${r.N.mod}` : ""))}</td></tr>` : "") +
     (paramCache.example ? `<tr><td colspan=2 class="muted">${esc(paramCache.example)}</td></tr>` : "") +
     (paramCache.err ? `<tr><td colspan=2 class="warn">${esc(paramCache.err)}</td></tr>` : "");
 }
@@ -480,6 +480,7 @@ const PROVIDER_RUN = {
       method: "POST", signal: o.signal,
       headers: { "content-type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: o.system }] }, contents: [{ role: "user", parts }],
+        generationConfig: { thinkingConfig: { thinkingLevel: geminiLevel(o.cfg) } },
         ...(o.cfg.code ? { tools: [{ codeExecution: {} }] } : {}) }),     // Gemini runs the Python itself
     });
     if (!resp.ok) throw await httpErr(resp);
@@ -494,6 +495,11 @@ const PROVIDER_RUN = {
     }
   },
 };
+// Gemini levels: low / medium / high, plus xhigh on gemini-4-neon and gemini-4-hydrogen
+function geminiLevel(c) {
+  const e = c.effort || "high", top = /^gemini-4-(neon|hydrogen)/.test(c.model) ? "xhigh" : "high";
+  return e === "max" || e === "xhigh" ? top : e;
+}
 function geminiVertex(c, key) { return c.endpoint === "vertex" || (c.endpoint !== "studio" && !/^AIza/.test(key)); }
 function anthropicFetch(body, signal) {
   return fetch("https://api.anthropic.com/v1/messages", {
@@ -868,21 +874,17 @@ window.remoteCmd = json => {
   if (c.action === "judge") judge();
   if (c.action === "ask" && c.text) { $("#askText").value = String(c.text).slice(0, 2000); $("#btnAsk").click(); }
 };
-const KIND_LABEL = { ap: "熱點 ✓", usb: "USB ✓", eth: "有線", wifi: "Wi-Fi（學校網路通常連不到）", bt: "藍牙", other: "" };
-const ifKind = n => /^(ap|swlan|softap|wlan1|wigig)/.test(n) ? "ap" : /^(rndis|usb|ncm)/.test(n) ? "usb" : /^(wlan|wifi)/.test(n) ? "wifi" : /^eth/.test(n) ? "eth" : "other";
 function renderServerInfo() {
   if (!IS_APP) return;
   let info; try { info = JSON.parse(AndroidBridge.serverInfo()); } catch { return; }
   const box = $("#pcLink"); box.classList.remove("hidden");
-  const kinds = info.ips.map((_, i) => (info.kinds || [])[i] || ifKind((info.ifs || [])[i] || ""));
-  const good = kinds.some(k => k === "ap" || k === "usb");
-  const urls = info.ips.length
-    ? info.ips.map((ip, i) => `http://${ip}:${info.port} <span class="muted">${ER.esc(KIND_LABEL[kinds[i]] ?? "")}</span>`).join("<br>")
-    : "—";
+  const kinds = info.kinds || [];
+  // hotspot / USB first; if there is one, hide the rest
+  const good = info.ips.filter((_, i) => kinds[i] === "ap" || kinds[i] === "usb");
+  const ips = good.length ? good : info.ips;
   const seen = info.lastSeenMs >= 0 && info.lastSeenMs < 5000;
-  box.innerHTML = `<div class="row"><div style="flex:3">💻 電腦打開（要打 <b>:${info.port}</b>）<br><b class="mono">${urls}</b></div>
-    <div style="flex:1;text-align:right">PIN<br><b class="mono" style="font-size:22px">${info.pin}</b></div></div>
-    <div class="${seen || good ? "muted" : "warn"}">${seen ? "✅ 電腦已連線" : good ? "電腦連這支手機的熱點，開標 ✓ 的網址" : "⚠️ 沒偵測到熱點：開手機熱點、電腦連上它（或插 USB 開網路共用）"}</div>`;
+  box.innerHTML = `<div class="row"><div style="flex:3">💻 <b class="mono">${ips.map(ip => `http://${ip}:${info.port}`).join("<br>") || "開熱點"}</b></div>
+    <div style="flex:1;text-align:right">PIN <b class="mono" style="font-size:22px">${info.pin}</b></div></div>${seen ? `<div class="muted">✅ 電腦已連線</div>` : ""}`;
   $("#pcDot").textContent = seen ? "💻✓" : "";
 }
 
