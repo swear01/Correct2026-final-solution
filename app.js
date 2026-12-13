@@ -236,9 +236,10 @@ function ruleCode(r) {
   }
   return "";
 }
+let sandboxUrl;
 function sandbox(code, arg, ms = 3000) {
   return new Promise(res => {
-    let w; try { w = new Worker("calc-worker.js"); } catch (e) { return res({ ok: false, text: "沙盒無法啟動：" + e.message, log: [] }); }
+    let w; try { w = new Worker(sandboxUrl ||= URL.createObjectURL(new Blob([`(${calcWorker})()`], { type: "text/javascript" }))); } catch (e) { return res({ ok: false, text: "沙盒無法啟動：" + e.message, log: [] }); }
     const t = setTimeout(() => { w.terminate(); res({ ok: false, text: `超過 ${ms / 1000} 秒，已中止`, log: [] }); }, ms);
     w.onmessage = e => { clearTimeout(t); w.terminate(); res(e.data); };
     w.onerror = e => { e.preventDefault(); clearTimeout(t); w.terminate(); res({ ok: false, text: e.message || "沙盒錯誤", log: [] }); };
