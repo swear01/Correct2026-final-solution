@@ -154,7 +154,11 @@ const ER = (() => {
 (r.note ? `<div class="conf">${esc(r.note)}</div>` : "") + `</td></tr>`).join("");
     // photos the AI could not read: retake these first
     const missing = (s.missing || []).length ? `<div class="retake">📷 沒拍到 題目卷 第 ${s.missing.join("、")} 頁</div>` : "";
-    const retake = missing + (s.retake || []).map(x => `<div class="retake">📷 重拍 ${x.kind}${x.page ? ` 第 ${esc(x.page)} 頁` : ""}（第 ${x.n} 張）：${esc(x.why)}</div>`).join("");
+    // question numbers skipped between 1 and the highest answered one: cut off, not photographed, or skipped
+    const have = new Set(list.map(r => +r.q)), top = Math.max(0, ...have), gaps = [];
+    for (let q = 1; q <= top; q++) if (!have.has(q)) { let e = q; while (e + 1 <= top && !have.has(e + 1)) e++; gaps.push(e > q ? `${q}–${e}` : `${q}`); q = e; }
+    const gap = gaps.length && list.length ? `<div class="retake">⚠️ 沒有答案：${gaps.join("、")}</div>` : "";
+    const retake = missing + gap + (s.retake || []).map(x => `<div class="retake">📷 重拍 ${x.kind}${x.page ? ` 第 ${esc(x.page)} 頁` : ""}（第 ${x.n} 張）：${esc(x.why)}</div>`).join("");
     return `<div class="card">${retake}${jobs ? `<div>${jobs}</div>` : ""}${notes}${errs}
       ${list.length ? `<table class="cmp">${rows}</table>
       <div class="foot"><button data-a="rerun" class="mini">🔁 重跑</button></div>` : ""}

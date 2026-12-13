@@ -142,7 +142,7 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   const fmtReq = log.find(l => l.kind === "fmt");
   check("format request lists the box layout", fmtReq && /4 格/.test(fmtReq.user) && /0\.5394/.test(fmtReq.user), fmtReq && fmtReq.user);
   check("photos spread over both providers", new Set(log.filter(l => l.kind !== "fmt").map(l => l.p)).size === 2, JSON.stringify(log.map(l => l.p + ":" + l.kind)));
-  const rt = await p.innerText("#answersGrid .retake").catch(() => "");
+  const rt = (await p.$$eval("#answersGrid .retake", xs => xs.map(x => x.innerText))).join("\n");
   check("unreadable page flagged for retake, with its printed page number", /重拍 答案卷 第 9 頁.*下半部模糊/.test(rt), rt);
   const miss = await p.evaluate(() => { const keep = photos.map(p => [p.page, p.total]); photos.forEach(p => { if (p.type === "q") { p.page = "3"; p.total = 4; } });
     const m = missingPages(); photos.forEach((p, i) => { [p.page, p.total] = keep[i]; }); return m; });
@@ -165,6 +165,8 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
     answerPhoto(twin); const g = groups[n]; groups.splice(n); photos.pop(); q.page = keep;
     return g && g.photoIds.length === 2 && g.override && /同一頁/.test(g.scope) && /另一個 AI 的答案/.test(g.scope); });
   check("a second shot of the same page goes in one request with the first, plus its answers", multi);
+  const gapHtml = await p.evaluate(() => ER.boardHTML({ rows: [1, 2, 5, 6, 9].map(q => ({ q, ans: "x" })), jobs: [], raw: [], retake: [], missing: [] }));
+  check("skipped question numbers are listed", /沒有答案：3–4、7–8</.test(gapHtml), gapHtml.slice(0, 200));
   const shown = await p.evaluate(() => boardState().rows.filter(r => r.ans || r.copy).length);
   check("board lists only answered questions, no student column", (await p.$$("#answersGrid table.cmp tr")).length === shown && !(await p.$("#answersGrid td.stu")), shown);
   check("a question the student got wrong is shown in red", (await p.$$("#answersGrid tr.wrong")).length === (await p.evaluate(() => boardState().rows.filter(r => r.verdict === "bad" && (r.ans || r.copy)).length)) && (await p.$$("#answersGrid tr.wrong")).length > 0);
