@@ -25,8 +25,6 @@ let rawOpen = false;
 function render() {
   const s = state || {};
   const jobs = s.jobs || [];
-  const running = jobs.filter(j => j.status === "run").length;
-  $("#summary").textContent = `${s.photos || 0} 張照片・${(s.rows || []).length} 題${running ? `・${running} 個作答中` : ""}`;
   const box = $("#answersGrid");
   const html = s.rows ? ER.boardHTML(s, rawOpen) : "";
   if (box.dataset.html !== html) {                 // unchanged: don't disturb selection / scroll
@@ -34,7 +32,7 @@ function render() {
     const d = box.querySelector("details"); if (d) d.ontoggle = () => { rawOpen = d.open; };
     box.querySelectorAll("[data-retry]").forEach(b => b.onclick = () => cmd({ action: "retry", id: +b.dataset.retry }));
     const j = box.querySelector('[data-a="judge"]'); if (j) j.onclick = () => cmd({ action: "judge" });
-    const c = box.querySelector('[data-a="copy"]'); if (c) c.onclick = () => navigator.clipboard.writeText(s.rows.map(r => `${r.q}. ${r.copy || r.ans}`).join("\n"));
+    const rr = box.querySelector('[data-a="rerun"]'); if (rr) rr.onclick = () => cmd({ action: "rerun" });
   }
   $("#noAns").classList.toggle("hidden", jobs.length > 0);
 }

@@ -75,6 +75,17 @@
   .rx { overflow-x:auto; max-width:100%; } table.md td, table.md th { white-space:nowrap; word-break:normal; }
   table.cmp th.q { width:2.2em; } .foot { text-align:right; margin-top:4px; } table.cmp th.stu { width:34%; }
   img.fig { cursor:zoom-in; } img.fig.zoom { position:fixed; inset:0; width:100vw; height:100vh; max-width:none; object-fit:contain; z-index:99; border-radius:0; margin:0; cursor:zoom-out; }
+  tr.c-mid { background:#f5b9422a; } tr.c-lo { background:#ff6b6b33; }
+  /* wide screens: the answer list flows into as many ~340px columns as fit */
+  @media (min-width: 900px) {
+    table.cmp, table.cmp tbody { display:block; }
+    table.cmp tbody { column-width:340px; column-gap:24px; column-rule:1px solid #2a2f3a; }
+    table.cmp tr { display:flex; break-inside:avoid; border-bottom:1px solid #2a2f3a; }
+    table.cmp th, table.cmp td { border-bottom:0; }
+    table.cmp td.q, table.cmp th.q { flex:none; width:2.6em; }
+    table.cmp td, table.cmp th { flex:1; min-width:0; }
+    table.cmp td.stu, table.cmp th.stu { flex:none; width:40%; }
+  }
 </style>
 </head>
 <body>

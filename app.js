@@ -824,7 +824,7 @@ function renderAnswers() {
     const d = box.querySelector("details"); if (d) d.ontoggle = () => { rawOpen = d.open; };
     box.querySelectorAll("[data-retry]").forEach(b => b.onclick = () => { const g = groups.find(x => x.id === +b.dataset.retry); if (g) retryGroup(g); });
     const j = box.querySelector('[data-a="judge"]'); if (j) j.onclick = judge;
-    const c = box.querySelector('[data-a="copy"]'); if (c) c.onclick = () => copy(s.rows.map(r => `${r.q}. ${r.copy || r.ans}`).join("\n"));
+    const rr = box.querySelector('[data-a="rerun"]'); if (rr) rr.onclick = rerunAll;
   }
   $("#noAns").classList.toggle("hidden", groups.length > 0);
   const run = groups.filter(g => g.runs.some(r => r.status === "run")).length;
@@ -836,6 +836,18 @@ function retryGroup(g) {
   const r = g.runs[0]; r.runId = (r.runId || 0) + 1; r.ctrl && r.ctrl.abort();
   g.runs = [{ p: nextProvider() || r.p }];
   start(g, g.runs[0]);
+}
+// answer every question photo again on a different provider than last time, sending the previous
+// answers along to be checked; the current answers stay on screen until the checked ones replace them
+function rerunAll() {
+  for (const p of photos.filter(p => p.type !== "sheet")) {
+    const prev = groups.filter(g => g.photo === p.id && !g.sys && g.runs[0].text).pop();
+    const used = prev ? prev.runs[0].p : null, en = enabledProviders();
+    const who = en.find(x => x !== used) || used || nextProvider();
+    const old = prev ? [...ER.parseAnswers(prev.runs[0].text)].map(([q, a]) => `${q}. ${a.ans}`).join("\n") : "";
+    addGroup(`🔁 ${photos.indexOf(p) + 1}`, [p.id], (p.kind === "pdf" ? "請回答這份 PDF 裡的所有題目。" : "請回答這張照片裡的題目。") +
+      (old ? `\n另一個 AI 的答案如下，逐題檢查，錯的改正，對的照抄：\n${old}` : ""), { photo: p.id, override: true, runs: [{ p: who }] });
+  }
 }
 function copy(t) {
   if (window.AndroidBridge && AndroidBridge.copy) return AndroidBridge.copy(t);
@@ -875,6 +887,7 @@ window.remoteCmd = json => {
   let c; try { c = JSON.parse(json); } catch { return; }
   if (c.action === "retry") { const g = groups.find(x => x.id === c.id); if (g) retryGroup(g); }
   if (c.action === "judge") judge();
+  if (c.action === "rerun") rerunAll();
   if (c.action === "ask" && c.text) { $("#askText").value = String(c.text).slice(0, 2000); $("#btnAsk").click(); }
 };
 function renderServerInfo() {

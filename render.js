@@ -101,13 +101,15 @@ const ER = (() => {
     const redo = s.rows.filter(r => (r.verdict === "bad" || r.verdict === "unsure") && !r.sid).length;
     const sum = !s.sheet ? "" : `<div class="chksum">❌ ${n("bad")}・⚠️ ${n("unsure")}・⬜ ${n("blank")}・✓ ${n("ok")}</div>` +
       (redo ? `<button data-a="judge" class="pri" style="margin:2px 0 8px">🤖 重算 ${redo} 題</button>` : "");
-    const rows = s.rows.map(r => `<tr class="${r.verdict || ""}${r.unclear ? " unclear" : ""}"><td class="q">${r.q}</td><td>` +
+    // confidence as the row tint: none = high, yellow = medium, red = low or unreadable (retake the photo)
+    const tint = r => r.unclear || r.conf === "低" ? " c-lo" : r.conf === "中" ? " c-mid" : "";
+    const rows = s.rows.map(r => `<tr class="${r.verdict || ""}${r.unclear ? " unclear" : ""}${tint(r)}"><td class="q">${r.q}</td><td>` +
       (r.copy ? `<div class="copy rx">${rich(r.copy)}</div>` : r.ans ? `<div class="ans rx">${rich(r.ans)}</div>` : "…") +
-      (r.conf === "低" && !r.unclear ? ` <span class="conf">信心低</span>` : "") + (r.note ? `<div class="conf">${esc(r.note)}</div>` : "") + `</td>` +
+(r.note ? `<div class="conf">${esc(r.note)}</div>` : "") + `</td>` +
       (s.sheet ? `<td class="stu">${r.verdict ? icon[r.verdict] + " " : ""}<div class="rx">${rich(r.stu || "")}</div></td>` : "") + `</tr>`).join("");
     return `<div class="card">${jobs ? `<div>${jobs}</div>` : ""}${notes}${errs}${sum}
       ${s.rows.length ? `<table class="cmp">${s.sheet ? `<tr><th class="q"></th><th>答案</th><th class="stu">我寫的</th></tr>` : ""}${rows}</table>
-      <div class="foot"><button data-a="copy" class="mini">📋 複製</button></div>` : ""}
+      <div class="foot"><button data-a="rerun" class="mini">🔁 重跑</button></div>` : ""}
       ${s.raw.length ? `<details ${rawOpen ? "open" : ""}><summary>原文</summary>${s.raw.map(x => `<div class="raw"><b>${esc(x.title)}</b>\n${esc(x.text)}</div>`).join("")}</details>` : ""}</div>`;
   }
 

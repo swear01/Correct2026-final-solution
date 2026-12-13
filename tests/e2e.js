@@ -230,7 +230,7 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
     // a Vertex AI key (not AIza…) goes to the Vertex express endpoint, same body
     const vx = [];
     await c5.route("https://aiplatform.googleapis.com/**", async r => {
-      vx.push({ url: r.request().url(), key: r.request().headers()["x-goog-api-key"] });
+      vx.push({ url: r.request().url(), key: r.request().headers()["x-goog-api-key"], body: r.request().postData() || "" });
       await r.fulfill({ status: 200, headers: CORS, body: `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: "OK" }] } }] })}\n\n` });
     });
     const vOut = await p5.evaluate(async () => {
@@ -239,6 +239,16 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
       return t;
     });
     check("Vertex key → aiplatform endpoint", vOut === "OK" && vx[0] && vx[0].url === "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse" && vx[0].key === "AQ.vertex-test", JSON.stringify(vx));
+    // 🔁 re-run: goes to the other provider (Gemini, as OpenCode answered), carries the previous
+    // answers, and the old answers stay on screen meanwhile
+    const before = await p5.evaluate(() => boardState().rows.length);
+    vx.length = 0;
+    await p5.click("header [data-tab=answers]");
+    await p5.click('[data-a="rerun"]');
+    const during = await p5.evaluate(() => boardState().rows.length);
+    await idle(p5);
+    const rq = vx.find(x => /另一個 AI 的答案/.test(x.body));
+    check("re-run: other provider, previous answers sent, old answers kept", rq && /\\n\d+\. /.test(rq.body) && during === before && before > 0, JSON.stringify({ before, during, n: vx.length, b: (vx[0] || {}).body && vx[0].body.slice(-300) }));
     check("no page errors (OpenCode/Gemini)", e5.length === 0, e5.join("\n"));
     await c5.close();
   }
