@@ -114,7 +114,7 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   let rows = await rowsOf(p);
   check("photo triaged as question paper", await p.evaluate(() => photos[0].type === "q"));
   check("ID rule read off the page → N computed exactly", rows[3] && rows[3].ans === "847372114" && rows[4].ans === "001110110" && rows[5].ans === "211012111", JSON.stringify(rows[3]));
-  check("params table shows the rule and the paper's example check", /213214321/.test(await p.innerText("#paramTable")) && /範例驗算相符/.test(await p.innerText("#paramTable")), await p.innerText("#paramTable"));
+  check("params table shows only the values, no rule text", !/213214321|規則|驗算/.test(await p.innerText("#paramTable")), await p.innerText("#paramTable"));
   check("answers in question order", JSON.stringify(Object.keys(rows).map(Number)) === "[3,4,5,72,77,89,90,92,99]", Object.keys(rows).join(","));
   check("LaTeX kept in answers, compared as text", rows[72].ans === "\\(BSC(13/27)\\)" && await p.evaluate(a => ER.plain(a), rows[72].ans) === "BSC(13/27)", rows[72].ans);
   check("unreadable question marked", rows[99].unclear);

@@ -272,10 +272,9 @@ function paramsText() {
   return "（學生沒有提供學號）";
 }
 function renderParams() {
-  const p = computeParams(), r = paramRule(), esc = ER.esc;
+  const p = computeParams(), esc = ER.esc;
   $("#paramTable").innerHTML = (p ? p.list.map(x => `<tr><td>${x.q ?? ""} ${esc(x.name)}</td><td><b>${esc(x.val)}</b></td></tr>`).join("") : "") +
-    (r ? `<tr><td colspan=2 class="muted">規則：${esc(r.text || (r.N ? `N = 學號 × ${r.N.mult} mod ${r.N.mod}` : ""))}</td></tr>` : "") +
-    (paramCache.example ? `<tr><td colspan=2 class="muted">${esc(paramCache.example)}</td></tr>` : "") +
+    (paramCache.example.startsWith("⚠️") ? `<tr><td colspan=2 class="warn">${esc(paramCache.example)}</td></tr>` : "") +
     (paramCache.err ? `<tr><td colspan=2 class="warn">${esc(paramCache.err)}</td></tr>` : "");
 }
 $("#sid").addEventListener("input", () => refreshParams());
