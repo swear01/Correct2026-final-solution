@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://api.deepseek.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src https://api.anthropic.com https://api.openai.com https://generativelanguage.googleapis.com https://aiplatform.googleapis.com https://api.deepseek.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0f1115">
 <link rel="manifest" href="manifest.webmanifest">
@@ -124,6 +124,16 @@
 
 <!-- ===================== 設定 ===================== -->
 <section id="tab-settings" class="hidden">
+  <div class="card">
+    <h2>設定檔（含 API keys）</h2>
+    <div class="row">
+      <button id="btnImportSettings" class="pri">📥 匯入設定</button>
+      <button id="btnExportSettings">📤 匯出設定</button>
+    </div>
+    <input id="settingsFile" type="file" accept=".json,application/json" class="hidden">
+    <div class="muted" style="margin-top:6px">JSON 檔內含 keys、模型設定與學號；匯入後請刪除手機下載的檔案。</div>
+  </div>
+
   <div class="card">
     <h2>AI 供應商</h2>
     <div class="muted">勾選的會同時作答並自動比對：一致的題號是綠色，不一致是黃色（要自己判斷）。Key 只存在這個瀏覽器，請求直接從裝置送到各家 API。</div>

@@ -1,6 +1,6 @@
 // Network-first app shell cache: the page still opens if the connection is flaky,
 // and always picks up the newest version when online. API calls are never cached.
-const CACHE = "eai-v3";
+const CACHE = "eai-v4";
 const SHELL = ["./", "index.html", "render.js", "app.js", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));

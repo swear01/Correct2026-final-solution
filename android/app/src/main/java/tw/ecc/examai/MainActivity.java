@@ -18,15 +18,19 @@ import android.webkit.WebView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
-    private static final int REQ_FILE = 1, REQ_CAM_PERM = 2;
+    private static final int REQ_FILE = 1, REQ_CAM_PERM = 2, REQ_EXPORT = 3;
     private WebView web;
     private ValueCallback<Uri[]> pending;
     private Uri photoUri;
     private WebChromeClient.FileChooserParams pendingParams;
     private android.webkit.PermissionRequest pendingPerm;
     private LocalServer server;
+    private String pendingExportJson;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -77,12 +81,21 @@ public class MainActivity extends Activity {
                 startActivityForResult(cam, REQ_FILE);
             } else {
                 photoUri = null;
+                boolean wantsJson = false;
+                String[] accept = p.getAcceptTypes();
+                if (accept != null) {
+                    for (String t : accept) {
+                        if (t != null && t.toLowerCase(Locale.ROOT).contains("json")) { wantsJson = true; break; }
+                    }
+                }
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("*/*");
-                i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
-                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                startActivityForResult(Intent.createChooser(i, "選擇題目照片或 PDF"), REQ_FILE);
+                if (!wantsJson) {
+                    i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "application/pdf"});
+                    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                }
+                startActivityForResult(Intent.createChooser(i, wantsJson ? "選擇設定檔" : "選擇題目照片或 PDF"), REQ_FILE);
             }
         } catch (Exception e) {
             Toast.makeText(this, "無法開啟：" + e.getMessage(), Toast.LENGTH_LONG).show();
@@ -102,6 +115,20 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int req, int result, Intent data) {
+        if (req == REQ_EXPORT) {
+            String payload = pendingExportJson;
+            pendingExportJson = null;
+            if (result == RESULT_OK && data != null && data.getData() != null && payload != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                    if (out == null) throw new IllegalStateException("無法寫入檔案");
+                    out.write(payload.getBytes(StandardCharsets.UTF_8));
+                    Toast.makeText(this, "已匯出設定檔（含 API keys，請妥善保管）", Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "匯出失敗：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            }
+            return;
+        }
         if (req != REQ_FILE || pending == null) { super.onActivityResult(req, result, data); return; }
         Uri[] out = null;
         if (result == RESULT_OK) {
@@ -128,6 +155,23 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("answers", t));
                 Toast.makeText(MainActivity.this, "已複製", Toast.LENGTH_SHORT).show();
+            });
+        }
+        @JavascriptInterface public void exportSettings(String filename, String json) {
+            final String name = (filename != null && !filename.isEmpty()) ? filename : "exam-ai-settings.json";
+            final String payload = json != null ? json : "";
+            runOnUiThread(() -> {
+                try {
+                    pendingExportJson = payload;
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("application/json");
+                    i.putExtra(Intent.EXTRA_TITLE, name);
+                    startActivityForResult(i, REQ_EXPORT);
+                } catch (Exception e) {
+                    pendingExportJson = null;
+                    Toast.makeText(MainActivity.this, "無法匯出：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
             });
         }
     }

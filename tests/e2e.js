@@ -78,7 +78,8 @@ async function photoPng(b) { // a plain "page" image to upload
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
   await ctx.addInitScript(() => {
     window.__pub = [];
-    window.AndroidBridge = { publish: j => window.__pub.push(j), serverInfo: () => JSON.stringify({ port: 8080, pin: "123456", ips: ["192.168.43.1"], lastSeenMs: 800 }), copy() {} };
+    window.__exports = [];
+    window.AndroidBridge = { publish: j => window.__pub.push(j), serverInfo: () => JSON.stringify({ port: 8080, pin: "123456", ips: ["192.168.43.1"], lastSeenMs: 800 }), copy() {}, exportSettings: (name, json) => window.__exports.push({ name, json }) };
   });
   await mock(ctx, log, { fail529: true });
   const p = await ctx.newPage(); const errs = [];
@@ -137,6 +138,58 @@ async function photoPng(b) { // a plain "page" image to upload
   check("after re-solve Q77 becomes ❌ (both AIs now say 7/12)", after["77"] === "bad", JSON.stringify(after));
 
   check("no page errors", errs.length === 0, errs.join("\n"));
+
+  // 3.5) settings export / import (including keys) + Vertex AQ. key routing
+  await p.click("header [data-tab=settings]");
+  await p.click('#tab-settings details summary:has-text("課程筆記")');
+  await p.fill("#notes", "G_N row order note");
+  await p.fill("#tStart", "11:25");
+  await p.fill("#tEnd", "11:55");
+  await p.click("#btnExportSettings");
+  const exported = await p.evaluate(() => window.__exports[window.__exports.length - 1]);
+  check("settings export passes filename & json", !!exported && exported.name === "exam-ai-settings.json");
+  const parsedExport = JSON.parse(exported.json);
+  check("exported settings contain keys, cfg, sid, notes, times", parsedExport.format === "exam-ai-settings" && parsedExport.keys.anthropic === "sk-ant-test" && parsedExport.keys.openai === "sk-test" && parsedExport.cfg.openai.on === true && parsedExport.sid === "B12901234" && parsedExport.notes === "G_N row order note" && parsedExport.tStart === "11:25" && parsedExport.tEnd === "11:55", exported.json);
+
+  // clear keys & settings, verify invalid JSON doesn't clobber existing state
+  await p.evaluate(() => {
+    localStorage.setItem("eai_key_anthropic", "keep-me");
+    localStorage.removeItem("eai_key_openai");
+    localStorage.setItem("eai_sid", JSON.stringify(""));
+  });
+  await p.reload();
+  await p.click("header [data-tab=settings]");
+  await p.setInputFiles("#settingsFile", { name: "bad.json", mimeType: "application/json", buffer: Buffer.from("{not valid") });
+  await p.waitForTimeout(200);
+  check("invalid JSON keeps existing key", await p.evaluate(() => localStorage.getItem("eai_key_anthropic")) === "keep-me");
+
+  // import valid exported JSON and verify keys, cfg, sid, params, notes, times restored
+  await p.setInputFiles("#settingsFile", { name: "exam-ai-settings.json", mimeType: "application/json", buffer: Buffer.from(exported.json) });
+  await p.waitForTimeout(200);
+  const restored = await p.evaluate(() => ({
+    ant: localStorage.getItem("eai_key_anthropic"),
+    oai: localStorage.getItem("eai_key_openai"),
+    sid: $("#sid").value,
+    notes: $("#notes").value,
+    tStart: $("#tStart").value,
+    tEnd: $("#tEnd").value,
+    params: $("#paramTable").innerText,
+  }));
+  check("imported settings restore keys, sid, params, notes, times", restored.ant === "sk-ant-test" && restored.oai === "sk-test" && restored.sid === "B12901234" && restored.notes === "G_N row order note" && restored.tStart === "11:25" && restored.tEnd === "11:55" && restored.params.includes("3 N"), JSON.stringify(restored));
+
+  // Vertex AQ. key routes to aiplatform.googleapis.com
+  const vertexReqs = [];
+  await ctx.route("https://aiplatform.googleapis.com/**", async r => {
+    vertexReqs.push({ url: r.request().url(), key: r.request().headers()["x-goog-api-key"] });
+    const ev = { candidates: [{ content: { role: "model", parts: [{ text: "OK" }] } }] };
+    await r.fulfill({ status: 200, headers: CORS, body: `data: ${JSON.stringify(ev)}\n\n` });
+  });
+  const gemCard = p.locator("#provBox .prov", { hasText: "Gemini" });
+  await gemCard.locator("[data-key]").fill("AQ.vertex-test-key");
+  await gemCard.locator("[data-test]").click();
+  await p.waitForFunction(() => [...document.querySelectorAll("#provBox .prov [data-out]")].some(e => e.textContent.includes("✅")), null, { timeout: 10000 });
+  check("Gemini AQ. key calls aiplatform.googleapis.com", vertexReqs.length === 1 && vertexReqs[0].url.includes("https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-4-neon:streamGenerateContent?alt=sse") && vertexReqs[0].key === "AQ.vertex-test-key", JSON.stringify(vertexReqs));
+  check("no page errors after settings & vertex tests", errs.length === 0, errs.join("\n"));
 
   // 4) computer viewer renders the same check card (state mocked)
   const pc = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();

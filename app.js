@@ -9,7 +9,7 @@ const $ = s => document.querySelector(s);
 const PROVIDERS = {
   anthropic: { name: "Claude",   keyHint: "sk-ant-…" },
   openai:    { name: "GPT",      keyHint: "sk-…" },
-  gemini:    { name: "Gemini",   keyHint: "AIza…" },
+  gemini:    { name: "Gemini",   keyHint: "AIza… / AQ.…" },
   deepseek:  { name: "DeepSeek", keyHint: "sk-…" },
 };
 const DEFAULT_CFG = {
@@ -144,6 +144,81 @@ function renderProviders() {
     box.appendChild(d);
   }
 }
+function buildSettingsExport() {
+  return {
+    format: "exam-ai-settings",
+    version: 1,
+    keys: Object.fromEntries(keys.all().map(p => [p, keys.get(p)])),
+    cfg,
+    sid: $("#sid").value,
+    split: $("#splitOn").checked,
+    rememberKeys: $("#rememberKeys").checked,
+    tStart: $("#tStart").value,
+    tEnd: $("#tEnd").value,
+    notes: $("#notes").value,
+    sysPrompt: $("#sysPrompt").value,
+  };
+}
+function exportSettings() {
+  const json = JSON.stringify(buildSettingsExport(), null, 2);
+  if (window.AndroidBridge && AndroidBridge.exportSettings) {
+    AndroidBridge.exportSettings("exam-ai-settings.json", json);
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = "exam-ai-settings.json";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast("已匯出設定檔（含 API keys，請妥善保管）");
+}
+function importSettings(text) {
+  let d;
+  try { d = JSON.parse(text); } catch { toast("❌ 設定檔格式錯誤"); return false; }
+  const known = ["keys", "cfg", "sid", "split", "rememberKeys", "tStart", "tEnd", "notes", "sysPrompt"];
+  if (!d || typeof d !== "object" || Array.isArray(d) || (d.format !== "exam-ai-settings" && !known.some(k => k in d))) {
+    toast("❌ 設定檔格式錯誤");
+    return false;
+  }
+  if (!SHARED_ORIGIN && typeof d.rememberKeys === "boolean") {
+    store.set("rememberKeys", d.rememberKeys);
+    $("#rememberKeys").checked = keys.remember();
+  }
+  if (d.cfg && typeof d.cfg === "object" && !Array.isArray(d.cfg)) {
+    const efforts = new Set(["low", "medium", "high", "xhigh", "max"]);
+    for (const p in DEFAULT_CFG) {
+      if (!Object.prototype.hasOwnProperty.call(d.cfg, p)) continue;
+      const src = d.cfg[p];
+      if (!src || typeof src !== "object" || Array.isArray(src)) continue;
+      for (const k in DEFAULT_CFG[p]) {
+        if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+        const v = src[k];
+        if (typeof v !== typeof DEFAULT_CFG[p][k]) continue;
+        if (k === "effort" && !efforts.has(v)) continue;
+        cfg[p][k] = typeof v === "string" ? v.trim() : v;
+      }
+    }
+    saveCfg();
+  }
+  let importedKeys = 0;
+  if (d.keys && typeof d.keys === "object" && !Array.isArray(d.keys)) {
+    for (const p of keys.all()) {
+      if (!Object.prototype.hasOwnProperty.call(d.keys, p)) continue;
+      const v = d.keys[p];
+      if (typeof v !== "string") continue;
+      const trimmed = v.trim();
+      keys.set(p, trimmed);
+      if (trimmed) importedKeys++;
+    }
+  }
+  if (typeof d.split === "boolean") { store.set("split", d.split); $("#splitOn").checked = d.split; }
+  for (const id of ["tStart", "tEnd", "notes", "sid", "sysPrompt"]) {
+    if (typeof d[id] === "string") { store.set(id, d[id]); $("#" + id).value = d[id]; }
+  }
+  renderProviders(); renderParams(); tick(); markPublish();
+  toast(d.keys && typeof d.keys === "object" && !Array.isArray(d.keys) ? `✅ 已匯入設定（${importedKeys} 把 key）` : "✅ 已匯入設定");
+  return true;
+}
 function initSettings() {
   renderProviders();
   $("#rememberKeys").checked = keys.remember();
@@ -155,6 +230,14 @@ function initSettings() {
     for (const p of keys.all()) keys.set(p, vals[p]);
   };
   $("#btnForget").onclick = () => { if (confirm("清除這台裝置的所有 keys 與 token？")) { keys.forgetAll(); renderProviders(); } };
+  $("#btnExportSettings").onclick = exportSettings;
+  $("#btnImportSettings").onclick = () => $("#settingsFile").click();
+  $("#settingsFile").onchange = async e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    importSettings(await f.text());
+  };
   for (const id of ["tStart", "tEnd", "notes", "sid"]) {
     const el = $("#" + id); const v = store.get(id, null); if (v !== null) el.value = v;
     el.addEventListener("input", () => store.set(id, el.value));
@@ -370,10 +453,13 @@ const PROVIDER_RUN = {
   async gemini(o) {
     const parts = o.parts.map(p => ({ inline_data: { mime_type: p.mime, data: p.data } }));
     parts.push({ text: o.text });
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(o.cfg.model)}:streamGenerateContent?alt=sse`;
+    const key = keys.get("gemini");
+    const url = /^AQ\./.test(key)
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(o.cfg.model)}:streamGenerateContent?alt=sse`
+      : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(o.cfg.model)}:streamGenerateContent?alt=sse`;
     const resp = await fetch(url, {
       method: "POST", signal: o.signal,
-      headers: { "content-type": "application/json", "x-goog-api-key": keys.get("gemini") },
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: o.system }] }, contents: [{ role: "user", parts }] }),
     });
     if (!resp.ok) throw await httpErr(resp);
