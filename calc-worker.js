@@ -12,13 +12,30 @@ for (const k of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importS
 const show = v => typeof v === "bigint" ? v.toString() : typeof v === "string" ? v
   : JSON.stringify(v, (k, x) => typeof x === "bigint" ? x.toString() : x) ?? String(v);
 
+const runFn = (code, sid, console) => {
+  let s = String(code).trim().replace(/^```[a-zA-Z]*\s*\n?/, "").replace(/\n?```\s*$/, "").trim();
+  s = s.replace(/^export\s+default\s+/, "").trim();
+  const expr = s.replace(/;\s*$/, "");
+  let v;
+  try {
+    v = new Function("sid", "console", s)(sid, console);
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    try { v = new Function("sid", "console", "return (" + expr + ")")(sid, console); } catch { throw e; }
+  }
+  if (v === undefined) {
+    try { const f = new Function("sid", "console", "return (" + expr + ")")(sid, console); if (typeof f === "function") v = f; } catch {}
+  }
+  return typeof v === "function" ? v(sid, console) : v;
+};
+
 self.onmessage = e => {
   const { id, code, arg } = e.data, log = [];
   const console = { log: (...a) => log.push(a.map(show).join(" ")) };
   try {
-    // "fn": a function body taking `sid`; otherwise a script whose last expression is the value
+    // "fn": a function body (or whole function expression/arrow) taking `sid`; otherwise a script
     const value = arg !== undefined
-      ? new Function("sid", "console", code)(arg, console)
+      ? runFn(code, arg, console)
       : (0, eval)(`(function(console){ return eval(${JSON.stringify(code)}); })`)(console);
     self.postMessage({ id, ok: true, value: value === undefined ? undefined : JSON.parse(JSON.stringify(value, (k, x) => typeof x === "bigint" ? x.toString() : x) ?? "null"), text: value === undefined ? "" : show(value), log });
   } catch (err) {

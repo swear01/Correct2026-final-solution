@@ -205,8 +205,16 @@ const idle = p => p.waitForFunction(() => photos.every(x => x.type) && groups.le
   rows = await rowsOf(p);
   check("after re-solve Q77 becomes ✓ (AI now agrees with the student)", rows[77].verdict === "ok", JSON.stringify(rows[77]));
   // the sandbox can't reach the network and gets stopped when it loops forever
-  const sb = await p.evaluate(async () => [await sandbox("typeof fetch"), await sandbox("while(true){}", undefined, 500), await sandbox("return sid.length", "B1")]);
-  check("sandbox: no network, infinite loop stopped, function mode", sb[0].text === "undefined" && !sb[1].ok && sb[2].text === "2", JSON.stringify(sb));
+  const sb = await p.evaluate(async () => [
+    await sandbox("typeof fetch"),
+    await sandbox("while(true){}", undefined, 500),
+    await sandbox("return sid.length", "B1"),
+    await sandbox("function(sid) { return sid.length; }", "B12"),
+    await sandbox("function calc(sid) { return sid.length; }", "B123"),
+    await sandbox("(sid) => sid.length", "B1234"),
+    await sandbox("```js\nreturn function(sid) { return sid.length; };\n```", "B12345"),
+  ]);
+  check("sandbox: no network, infinite loop stopped, function mode", sb[0].text === "undefined" && !sb[1].ok && sb[2].text === "2" && sb[3].text === "3" && sb[4].text === "4" && sb[5].text === "5" && sb[6].text === "6", JSON.stringify(sb));
   // a rule saved by v1.10 (multiplier form) still works
   const old = await p.evaluate(async () => { store.set("paramRule", { N: { q: 3, mult: "213214321", mod: "1000000000" }, digits: [{ q: 4, name: "a", mod: 2, map: ["0", "1"] }] }); await refreshParams(); return computeParams().list; });
   check("v1.10 rule format still computed", old[0].val === "847372114" && old[1].val === "001110110", JSON.stringify(old));
