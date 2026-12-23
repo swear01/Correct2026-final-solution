@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101214">
+<link rel="icon" href="icon.svg">
+<title>考卷</title>
+<style>
+:root { color-scheme:dark; --bg:#101214; --fg:#f0eee9; --mut:#92989f; --line:#2b3036; --acc:#7cc4a4; --mid:#e9b949; --bad:#ff7a6e; --press:#1b1f23; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html { scroll-padding-top:64px; }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.6 -apple-system,"PingFang TC","Noto Sans TC",system-ui,sans-serif; }
+button, input { font:inherit; color:inherit; }
+button { background:none; border:0; padding:0; cursor:pointer; }
+button:focus-visible, input:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+[hidden] { display:none !important; }
+
+header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line); padding:env(safe-area-inset-top) 16px 0; }
+.bar { display:flex; align-items:center; gap:20px; height:52px; white-space:nowrap; }
+.tab { height:52px; color:var(--mut); border-bottom:2px solid transparent; }
+.tab.on { color:var(--fg); border-color:var(--acc); }
+#status { margin-left:auto; color:var(--mut); font-size:14px; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
+#prog { height:2px; background:var(--acc); width:0; margin:0 -16px -1px; transition:width .3s; }
+
+main { padding:0 16px calc(110px + env(safe-area-inset-bottom)); }
+#warn { color:var(--bad); font-size:15px; padding-top:10px; }
+#warn:empty { display:none; }
+
+/* photos */
+#pics { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:16px 12px; padding:16px 0; }
+.pic { text-align:left; font-size:13px; line-height:1.4; color:var(--mut); }
+.pic .im { display:block; width:100%; aspect-ratio:3/4; object-fit:cover; background:var(--press); margin-bottom:6px; }
+.pic div.im { display:grid; place-items:center; }
+.pic b { display:block; color:var(--fg); font-weight:500; }
+.pic.busy .im { opacity:.45; }
+.pic.bad b, .pic.bad { color:var(--bad); }
+#empty { color:var(--mut); padding:18vh 0; text-align:center; }
+.field { display:flex; align-items:baseline; gap:14px; border-bottom:1px solid var(--line); }
+.field label { color:var(--mut); white-space:nowrap; }
+.field input { flex:1; min-width:0; background:none; border:0; padding:12px 0; outline:0; }
+#connect { display:none; padding:20px 0; }
+#connect svg { width:220px; height:220px; display:block; }
+#connect p { margin:8px 0 0; color:var(--mut); font-size:14px; word-break:break-all; }
+#fresh { color:var(--mut); font-size:14px; padding:16px 0; }
+
+/* bottom actions: thumb reach */
+#dock { position:fixed; z-index:6; left:0; right:0; bottom:0; display:flex; background:var(--bg); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+#dock button { flex:1; height:64px; font-size:18px; }
+#dock button + button { border-left:1px solid var(--line); }
+#dock button:active { background:var(--press); }
+#go { background:var(--acc); color:#0c1512; font-weight:600; }
+#go:active { background:#65ad8d !important; }
+#go:disabled { background:none; color:var(--mut); font-weight:400; }
+
+/* answers */
+#map { display:flex; flex-wrap:wrap; gap:2px; padding:12px 0; }
+#map button { min-width:34px; height:30px; font-size:14px; color:var(--mut); font-variant-numeric:tabular-nums; }
+#map .done { color:var(--fg); } #map .mid { color:var(--mid); } #map .low, #map .err { color:var(--bad); }
+#map .ok { color:#545a61; text-decoration:line-through; }
+#map .run { animation:pulse 1.2s infinite alternate; }
+@keyframes pulse { from { opacity:.35; } to { opacity:1; } }
+#filters { display:flex; gap:20px; font-size:15px; color:var(--mut); border-bottom:1px solid var(--line); padding-bottom:10px; }
+#filters button.on { color:var(--fg); } #filters .r { margin-left:auto; }
+.row { display:flex; border-bottom:1px solid var(--line); break-inside:avoid; }
+.row .q { flex:none; width:56px; padding:11px 0 11px 2px; text-align:left; align-self:stretch; display:block; font-weight:600; font-size:18px; color:var(--acc); font-variant-numeric:tabular-nums; border-left:3px solid transparent; padding-left:7px; vertical-align:top; }
+.row .q { display:flex; align-items:flex-start; }
+.row .b { flex:1; min-width:0; padding:11px 0; }
+.row.mid .q { border-color:var(--mid); color:var(--mid); } .row.low .q, .row.err .q { border-color:var(--bad); color:var(--bad); }
+.row.mid { background:#e9b9490f; } .row.low, .row.err { background:#ff7a6e14; }
+.row.wrong .ans { color:var(--bad); }
+.row.ok { opacity:.32; } .row.ok .q { text-decoration:line-through; }
+.row.wait .ans, .row.run .ans { opacity:.5; }
+.ans { font-size:18px; word-break:break-word; }
+.note { color:var(--mut); font-size:14px; }
+.dots { color:var(--mut); }
+.redo { flex:none; align-self:flex-start; width:44px; height:50px; color:var(--mut); }
+.rx { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; padding:0 1px 2px 0; }
+.ov { text-decoration:overline; } math { font-family:"STIX Two Math","Noto Sans Math",math; } .rx::-webkit-scrollbar { display:none; }
+table.md { border-collapse:collapse; margin:4px 0; } table.md th, table.md td { border:1px solid #59616a; padding:2px 8px; text-align:center; white-space:nowrap; font-weight:400; min-width:1.9em; }
+img.fig { max-width:100%; background:#fff; margin:4px 0; display:block; cursor:zoom-in; }
+img.fig.zoom { position:fixed; inset:0; width:100vw; height:100dvh; max-width:none; object-fit:contain; z-index:99; margin:0; cursor:zoom-out; }
+pre.code { white-space:pre-wrap; margin:4px 0; font-size:15px; }
+svg.efig { display:block; max-width:100%; height:auto; } svg.efig line { stroke:var(--mut); } svg.efig circle { fill:var(--fg); }
+svg.efig text { fill:var(--fg); font-size:13px; } svg.efig text.w { fill:var(--mid); } svg.efig .v { fill:var(--acc); }
+.ask { border-bottom:1px solid var(--line); padding:12px 0; } .ask b { font-weight:500; color:var(--mut); }
+#askbar input { flex:1; min-width:0; background:none; border:0; outline:0; padding:0 16px; height:56px; } #askbar { display:flex; border-bottom:1px solid var(--line); margin:0 -16px; } #askbar button { padding:0 18px; color:var(--acc); }
+
+/* full-screen photo */
+#view { position:fixed; inset:0; z-index:20; background:#000; overflow:auto; } #view img { width:100%; display:block; }
+#view div { position:fixed; right:0; bottom:0; left:0; display:flex; background:var(--bg); padding-bottom:env(safe-area-inset-bottom); } #view button { flex:1; height:60px; } #del { color:var(--bad); }
+#off { position:fixed; z-index:30; left:0; right:0; top:0; padding:calc(6px + env(safe-area-inset-top)) 16px 6px; background:var(--bad); color:#200; text-align:center; font-size:15px; }
+
+@media (min-width:900px) {
+  .tab, #dock { display:none; }
+  main { display:grid; grid-template-columns:260px minmax(0,1fr); gap:0 32px; padding:0 24px 40px; }
+  #warn { grid-column:1/-1; }
+  #photos, #answers { display:block !important; }
+  #photos { border-right:1px solid var(--line); padding-right:24px; }
+  #pics { grid-template-columns:repeat(2,1fr); }
+  #connect { display:block; }
+  #list { column-width:380px; column-gap:32px; column-rule:1px solid var(--line); }
+  #deskgo { height:44px; padding:0 22px; margin:14px 0 4px; background:var(--acc); color:#0c1512; font-weight:600; width:100%; }
+  #deskgo:disabled { background:none; color:var(--mut); border:1px solid var(--line); font-weight:400; }
+  #empty { padding:20px 0; text-align:left; }
+}
+@media (max-width:899px) { #deskgo { display:none; } }
+@media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
+</style>
+</head>
+<body>
+<div id="off" hidden>連不到電腦，重新連線中</div>
+<header>
+  <div class="bar"><button class="tab on" data-tab="photos">照片</button><button class="tab" data-tab="answers">答案</button><span id="status" role="status"></span></div>
+  <div id="prog"></div>
+</header>
+<main>
+  <div id="warn"></div>
+  <section id="photos">
+    <div class="field"><label for="sid">學號</label><input id="sid" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"></div>
+    <button id="deskgo">開始作答</button>
+    <div id="empty">題目卷和答案卷都要拍</div>
+    <div id="pics"></div>
+    <div id="connect"></div>
+    <button id="fresh">換一份考卷</button>
+  </section>
+  <section id="answers" hidden>
+    <div id="map"></div>
+    <div id="filters"><button data-f="all" class="on">全部</button><button data-f="todo">未抄</button><button data-f="doubt">要檢查</button><button id="redoall" class="r">重算可疑</button></div>
+    <div id="list"></div>
+    <div id="asks"></div>
+    <form id="askbar"><input id="ask" placeholder="追問" aria-label="追問" enterkeyhint="send"><button>送出</button></form>
+  </section>
+</main>
+<nav id="dock"><button id="cam">拍照</button><button id="album">相簿</button><button id="go">開始作答</button></nav>
+<input id="fcam" type="file" accept="image/*" capture="environment" hidden>
+<input id="falbum" type="file" accept="image/*,application/pdf" multiple hidden>
+<div id="view" hidden><img alt=""><div><button id="del">刪除</button><button id="close">關閉</button></div></div>
+<script src="katex.min.js"></script><script src="render.js"></script><script src="desk.js"></script>
+</body>
+</html>

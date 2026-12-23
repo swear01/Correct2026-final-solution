@@ -101,6 +101,8 @@ const ER = (() => {
     return `<svg class="efig" viewBox="0 0 340 ${H}" width="340" height="${H}">${lines}${nodes}</svg>`;
   }
 
+  // drop a ** pair around the whole answer, or one left over from "**答案：** …"; keep "**證明** …"
+  const unbold = s => /^\*\*[^*]+\*\*$/.test(s) || (s.match(/\*\*/g) || []).length % 2 ? s.replace(/^\*\*\s*|\s*\*\*$/g, "") : s;
   function parseAnswers(text) {
     const out = new Map();
     const re = /^\s*#{2,4}\s*(?:第\s*)?(\d+)[^\n]*\n([\s\S]*?)(?=^\s*#{2,4}\s*(?:第\s*)?\d+|(?![\s\S]))/gm;
@@ -111,7 +113,7 @@ const ER = (() => {
       const fm = body.match(/格式\s*[:：]\s*([^\n]*)/);
       const cm = body.match(/信心\s*[:：]\s*\**\s*([高中低])/);
       const nm = body.match(/註\s*[:：][^\n]*/);
-      out.set(+m[1], { ans: (am ? am[1] : body).trim().replace(/^\*\*\s*|\s*\*\*$/g, ""), conf: cm ? cm[1] : "", note: nm ? plain(nm[0]) : "", fmt: fm ? fm[1].trim() : "" });
+      out.set(+m[1], { ans: unbold((am ? am[1] : body).trim()), conf: cm ? cm[1] : "", note: nm ? plain(nm[0]) : "", fmt: fm ? fm[1].trim() : "" });
     }
     return out;
   }
@@ -168,5 +170,5 @@ const ER = (() => {
   // tap a drawing to see it full screen
   if (typeof document !== "undefined") document.addEventListener("click", e => { if (e.target.matches && e.target.matches("img.fig")) e.target.classList.toggle("zoom"); });
 
-  return { esc, plain, rich, parseAnswers, norm, same, BLANK, boardHTML, swap, edgeFig };
+  return { esc, plain, rich, parseAnswers, norm, same, BLANK, boardHTML, swap, fit, edgeFig };
 })();

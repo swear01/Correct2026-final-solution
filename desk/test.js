@@ -1,0 +1,70 @@
+"use strict";
+const { test, after } = require("node:test"), assert = require("node:assert/strict");
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { spawn } = require("node:child_process");
+const { makeBatches, range } = require("./exam");
+
+test("batches keep a question group together", () => {
+  const g = q => q >= 4 && q <= 9 ? 4 : q;
+  assert.deepEqual(makeBatches([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], g, 5), [[1, 2, 3], [4, 5, 6, 7, 8, 9], [10]]);
+  assert.equal(range([3, 1, 2, 7]), "1–3、7");
+});
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "desk-test-")), log = path.join(tmp, "log"), PORT = 18090 + process.pid % 1000;
+fs.writeFileSync(log, "");
+const srv = spawn(process.execPath, [path.join(__dirname, "server.js")], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ANTHROPIC_API_KEY: "must-not-leak", DESK_DATA: tmp, DESK_PORT: PORT, DESK_NO_OPEN: "1", DESK_CLAUDE: path.join(__dirname, "fake-claude.js"), FAKE_LOG: log } });
+after(() => { srv.kill(); fs.rmSync(tmp, { recursive: true, force: true }); });
+const base = `http://localhost:${PORT}`, calls = () => fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
+let cookie;
+const req = (p, o = {}) => fetch(base + p, { redirect: "manual", ...o, headers: { cookie } });
+const act = c => req("/do", { method: "POST", body: JSON.stringify(c) });
+const photo = (id, j) => req("/photo/" + id, { method: "PUT", body: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(JSON.stringify(j))]) });
+async function until(ok) {
+  for (let i = 0; i < 100; i++) {
+    const r = (await req("/events")).body.getReader(), s = JSON.parse(new TextDecoder().decode((await r.read()).value).slice(6)); r.cancel();
+    if (ok(s)) return s;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert.fail("timed out");
+}
+const settled = s => s.rows.length && !s.jobs.length && s.rows.every(r => r.st === "done");
+
+test("one exam, start to finish", async () => {
+  await new Promise(r => srv.stdout.once("data", r));
+  const key = JSON.parse(fs.readFileSync(path.join(tmp, "config.json"))).key;
+  assert.equal((await fetch(base + "/")).status, 403);
+  assert.equal((await fetch(base + "/?k=wrong")).status, 403);
+  cookie = (await fetch(`${base}/?k=${key}`, { redirect: "manual" })).headers.get("set-cookie").split(";")[0];
+  assert.equal((await req("/")).status, 200);
+  assert.equal((await req("/photo/notimage1", { method: "PUT", body: "hello" })).status, 415);
+
+  await act({ a: "sid", sid: "B1" });
+  // question 3 is described on the question paper and its grid is on the answer sheet
+  await photo("photo-1", { type: "question", page: "1", questions: [{ q: 1, g: 1 }, { q: 2, g: 2 }, { q: 3, g: 3 }], params: "N = sid" });
+  await photo("photo-2", { type: "sheet", page: "3", questions: [{ q: 1 }, { q: 2 }, { q: 3 }, { q: 5 }] });
+  await photo("photo-2", {});                                     // a retried upload is not a second photo
+  let s = await until(s => s.photos.length === 2 && s.photos.every(p => p.st === "ok") && s.rows.length);
+  assert.deepEqual(s.warn, ["沒拍到第 2 頁", "沒拍到題目：5"]);
+  await act({ a: "start" });
+  s = await until(s => settled(s) && s.rows.length === 4);
+  const solve = calls().filter(c => !c.index && /請回答/.test(c.ask));
+  assert.ok(solve.length && solve.every(c => c.imgs === 2 && c.ask.includes("N = 000000007")));    // every worker sees every photo
+  assert.ok(calls().every(c => !c.key));
+  assert.equal(s.rows.find(r => r.q === 1).ans, "N = 000000007");
+  assert.equal(s.rows.find(r => r.q === 3).cmp, "不同");
+  const r5 = s.rows.find(r => r.q === 5);
+  assert.deepEqual([r5.ans, r5.conf, r5.checked], ["A5x", "中", true]);         // unsure → second look
+
+  // the missing page arrives late: only its questions are answered again, now with three photos
+  await act({ a: "copied", q: 2, ok: true });
+  const before = calls().length;
+  await photo("photo-3", { type: "question", page: "2", questions: [{ q: 5, g: 5 }, { q: 6, g: 6 }] });
+  s = await until(s => settled(s) && s.rows.length === 5);
+  assert.deepEqual(s.warn, []);
+  assert.match(calls().slice(before).find(c => !c.index).ask, /請回答第 5–6 題/);
+  assert.equal(calls().slice(before).find(c => !c.index).imgs, 3);
+  assert.equal(s.rows.find(r => r.q === 2).ok, true);
+
+  await act({ a: "new" });
+  s = await until(s => !s.photos.length);
+  assert.equal(s.rows.length, 0);
+});

@@ -23,6 +23,10 @@ jobs:
       - uses: actions/checkout@v7   # v6.0.3+ handles SHA-256 repositories like this one
       - name: Syntax check
         run: for f in app.js render.js viewer.js sw.js calc-worker.js tests/e2e.js; do node --check "$f"; done
+      - name: Claude desk test (fake claude)
+        run: |
+          node --check desk/desk.js
+          node --test desk/test.js
       - name: Phone server test (real LocalServer.java on a plain JVM)
         run: |
           javac --release 17 -d "$RUNNER_TEMP/jt" $(find tests/java -name '*.java') android/app/src/main/java/tw/ecc/examai/LocalServer.java
