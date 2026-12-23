@@ -4,7 +4,7 @@
 // photo its questions are on, so a question can span the question paper and the answer sheet;
 // the other photos are files in its folder, which it opens itself when it needs them.
 const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm"), os = require("node:os");
-const { runClaude } = require("./claude");
+const { runClaude } = require("./claude"), { list } = require("./notes");
 const PROMPT = require("./prompts");
 
 const ER = vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../render.js"), "utf8") + ";ER");
@@ -121,9 +121,9 @@ class Exam {
   }
   // The lecture notes from notes.js, if any: a worker searches them when the photos are not enough.
   notes(dir) {
-    if (!this.opts.notes || !fs.existsSync(this.opts.notes)) return "";
-    fs.cpSync(this.opts.notes, path.join(dir, "notes"), { recursive: true });
-    return `課程講義的文字檔在 ${path.join(dir, "notes")}：${fs.readdirSync(this.opts.notes).join("、")}（檔名是上課日期）。${PROMPT.NOTES}\n\n`;
+    const to = path.join(dir, "notes");
+    try { fs.cpSync(this.opts.notes, to, { recursive: true }); } catch { return ""; }   // none downloaded: answer without them
+    return list(to).length ? `課程講義的文字檔在 ${to}：${list(to).join("、")}（檔名是上課日期）。${PROMPT.NOTES}\n\n` : "";
   }
   // Each worker gets its own scratch folder: they all like to write a.py
   folder() { return fs.mkdtempSync(path.join(this.cwd, "w")); }
@@ -256,8 +256,7 @@ class Exam {
     const a = { id: ++this.seq, q: text, ans: "", st: "run" }; this.asks.push(a);
     try {
       const board = Object.entries(this.rows).filter(([, r]) => r.ans).map(([q, r]) => `第 ${q} 題：${r.ans}`).join("\n");
-      const cwd = this.folder();
-      const r = await this.job("追問", j => this.claude(j, { cwd, system: PROMPT.SOLVE + "\n這次是學生的追問：直接簡短回答問題，不用上面的輸出格式。", bash: true,
+      const r = await this.job("追問", (j, cwd = this.folder()) => this.claude(j, { cwd, system: PROMPT.SOLVE + "\n這次是學生的追問：直接簡短回答問題，不用上面的輸出格式。", bash: true,
         content: [...this.images(), { type: "text", text: `${this.notes(cwd)}目前的答案：\n${board}\n\n追問：${text}` }], onText: t => { a.ans = t; this.changed(); } }), true);
       a.ans = r.text; a.st = "done";
     } catch (e) { a.st = "err"; a.ans = e.message; }

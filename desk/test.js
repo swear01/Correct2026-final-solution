@@ -1,7 +1,7 @@
 "use strict";
 const { test, after } = require("node:test"), assert = require("node:assert/strict");
-const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), http = require("node:http"), path = require("node:path"), { spawn } = require("node:child_process");
-const { Exam, makeBatches, range } = require("./exam"), { tooOld } = require("./claude"), { toText } = require("./notes");
+const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), http = require("node:http"), path = require("node:path"), { spawn, execFileSync } = require("node:child_process");
+const { Exam, makeBatches, range } = require("./exam"), { tooOld } = require("./claude"), { toText, download } = require("./notes");
 
 test("batches keep a question group together", () => {
   const g = q => q >= 4 && q <= 9 ? 4 : q;
@@ -47,9 +47,9 @@ test("a worker is shown the photos its questions are on and can open the rest; a
   const e = new Exam({ dir, config: { sid: "", name: "" }, opts: { workers: 1, batch: 1, check: false, notes: path.join(dir, "notes") }, onChange() {} });
   const add = (id, j) => e.addPhoto(id, "image/jpeg", Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(JSON.stringify(j))]));
   const until = async ok => { while (!ok()) await new Promise(r => setTimeout(r, 20)); };
-  fs.mkdirSync(path.join(dir, "notes")); fs.writeFileSync(path.join(dir, "notes", "1207.md"), toText(JSON.stringify({ cells: [
-    { cell_type: "markdown", source: ["# Trellis\n", "text"] }, { cell_type: "code", source: "f(1)", outputs: [{ text: ["42\n"] }, { data: { "image/png": "xx" } }] }, { cell_type: "code", source: "" }] })));
-  assert.equal(fs.readFileSync(path.join(dir, "notes", "1207.md"), "utf8"), "# Trellis\ntext\n\n```python\nf(1)\n```\n輸出：\n42\n");
+  assert.equal(e.notes(e.folder()), "");                              // nothing downloaded
+  fs.mkdirSync(path.join(dir, "notes")); assert.equal(e.notes(e.folder()), "");
+  for (const f of ["1130.md", "1207.md", ".DS_Store"]) fs.writeFileSync(path.join(dir, "notes", f), "x");
   add("rules", { type: "question", page: "1", questions: [{ q: 1, g: 1 }] });
   add("blurry", { type: "question", page: "2", questions: [{ q: 2, g: 2 }], retake: "glare" });
   add("group", { type: "question", page: "3", questions: [{ q: 3, g: 2 }] });
@@ -65,9 +65,24 @@ test("a worker is shown the photos its questions are on and can open the rest; a
   const c = fs.readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l)).find(c => /請回答第 2–3 題/.test(c.ask));
   assert.equal(c.imgs, 3);                                           // its group's pages and its place on the answer sheet
   assert.deepEqual(c.files, ["1.jpg", "notes"]);
-  assert.match(c.ask, /notes：1207\.md/);
+  assert.match(c.ask, /notes：1130\.md、1207\.md（/);
   assert.match(c.ask, /1\.jpg：題目卷 第 1 頁，第 1 題/);
   e.close(); process.env = old; fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("lecture notebooks become text; a broken one is skipped and folders are left out", () => {
+  const cells = [{ cell_type: "markdown", source: ["# Trellis\n", "text"] }, { cell_type: "code", source: "f(1)", outputs: [{ text: ["42\n"] }, { data: { "image/png": "xx" } }] }, { cell_type: "code", source: "" }];
+  const want = "# Trellis\ntext\n\n```python\nf(1)\n```\n輸出：\n42\n", dir = fs.mkdtempSync(path.join(os.tmpdir(), "notes-test-")), repo = path.join(dir, "repo"), out = path.join(dir, "notes");
+  assert.equal(toText(JSON.stringify({ cells })), want);
+  fs.mkdirSync(path.join(repo, "1213"), { recursive: true });
+  for (const f of ["1207.ipynb", "週一.ipynb", "1213/answers.ipynb"]) fs.writeFileSync(path.join(repo, f), JSON.stringify({ cells }));
+  fs.writeFileSync(path.join(repo, "bad.ipynb"), "{}");
+  const git = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { stdio: "ignore" });
+  git("init"); git("add", "."); git("commit", "-m", "x");
+  assert.equal(download("file://" + repo, out), 2);
+  assert.throws(() => download("file://" + path.join(dir, "none"), out));
+  assert.deepEqual(fs.readdirSync(out).sort(), ["1207.md", "週一.md"]);      // still there after a failed update
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("a claude without the sandbox settings is refused", () => {
