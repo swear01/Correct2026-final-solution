@@ -28,16 +28,18 @@ async function until(ok) {
 }
 const settled = s => s.rows.length && !s.jobs.length && s.rows.every(r => r.st === "done");
 
-test("a restart brings back the student-ID parameters and answers with them", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exam-test-"));
-  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ photos: [{ id: "x", st: "ok", type: "question", page: "1", qs: [{ q: 1, g: 1 }, { q: 2, g: 2 }] }], rows: { 2: { ans: "old", conf: "高", st: "done" } }, started: 1, params: null, paramRule: "N = sid" }));
-  const e = new Exam({ dir, config: { sid: "B1", name: "" }, opts: { workers: 0 }, onChange() {} });   // no workers: jobs stay queued
+test("a restart brings back the student-ID parameters and answers with them", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exam-test-")), file = path.join(dir, "log"), old = { ...process.env };
+  fs.writeFileSync(file, ""); fs.writeFileSync(path.join(dir, "x"), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from("{}")]));
+  Object.assign(process.env, { DESK_CLAUDE: path.join(__dirname, "fake-claude.js"), FAKE_LOG: file });
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ photos: [{ id: "x", mime: "image/jpeg", st: "ok", type: "question", page: "1", qs: [{ q: 2, g: 2 }, { q: 3, g: 3 }] }], rows: { 2: { ans: "old", conf: "高", st: "done" } }, started: 1, params: null, paramRule: "N = sid" }));
+  const e = new Exam({ dir, config: { sid: "B1", name: "" }, opts: { workers: 2, batch: 5, check: false }, onChange() {} });
   e.resume();
-  assert.deepEqual(e.jobs.map(j => j.title), ["學號參數"]);
-  e.dispatch();
-  assert.equal(e.jobs.length, 1);                                    // nothing is answered before the parameters are there
-  assert.deepEqual([...e.dirtyQs].sort(), [1, 2]);
-  e.close(); fs.rmSync(dir, { recursive: true, force: true });
+  for (let i = 0; i < 200 && !(e.rows[2].ans === "A2" && e.rows[3]?.ans === "A3"); i++) await new Promise(r => setTimeout(r, 50));
+  const asks = fs.readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l).ask);
+  assert.equal(asks.length, 2);                                      // the parameters first, then every question once
+  assert.match(asks[1], /N = 000000007[\s\S]*請回答第 2–3 題/);
+  e.close(); process.env = old; fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("a worker is shown the photos its questions are on and can open the rest; a retake replaces the blurry photo", async () => {

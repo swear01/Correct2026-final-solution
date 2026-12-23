@@ -169,7 +169,6 @@ class Exam {
       for (const [q, r] of Object.entries(this.rows)) if (r.param) delete this.rows[q];
       return this.changed();
     }
-    if (this.started) this.markAll();                                   // answers so far did not have these parameters
     const run = this.paramRun = {};
     this.params = null; this.paramErr = ""; this.changed();
     try {
@@ -178,6 +177,7 @@ class Exam {
       if (this.paramRun !== run) return;
       this.params = [...ER.parseAnswers(r.text)].map(([q, a]) => ({ q, ans: a.ans, conf: a.conf }));
       if (!this.params.length) throw new Error("算不出學號參數");
+      if (this.started) this.markAll();                                 // answers so far did not have these parameters
       for (const a of this.params) this.rows[a.q] = { ans: a.ans, conf: a.conf, note: "", cmp: "", st: "done", job: 0, param: true, ok: this.rows[a.q]?.ok };
     } catch (e) { if (this.paramRun !== run) return; this.paramErr = e.message; }
     this.paramRun = null; this.changed(); this.pump();
