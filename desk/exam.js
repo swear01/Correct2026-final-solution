@@ -101,7 +101,7 @@ class Exam {
   pick(qs) {
     const want = new Set(qs), groups = new Set();
     for (const p of this.photos) for (const x of p.qs) if (want.has(x.q)) groups.add(x.g);
-    return this.photos.filter(p => p.qs.some(x => want.has(x.q) || groups.has(x.g) || groups.has(x.q)));
+    return this.photos.filter(p => p.qs.some(x => want.has(x.q) || groups.has(x.g)));
   }
   // The rest of the exam goes into the worker's folder, with a list of what is where.
   rest(photos, dir) {
@@ -121,7 +121,7 @@ class Exam {
   }
   // Each worker gets its own scratch folder: they all like to write a.py
   folder() { return fs.mkdtempSync(path.join(this.cwd, "w")); }
-  claude(j, o) { return runClaude({ model: this.opts.model, effort: this.opts.effort, cwd: this.folder(), signal: j.ctrl.signal, ...o }); }
+  claude(j, o) { return runClaude({ model: this.opts.model, effort: this.opts.effort, signal: j.ctrl.signal, ...o, cwd: o.cwd || this.folder() }); }
 
   // ---------- photos ----------
   addPhoto(id, mime, buf) {
@@ -147,11 +147,11 @@ class Exam {
       p.st = "ok";
       if (!this.photos.includes(p)) return;
       // a page taken again replaces the unreadable one
-      if (!p.retake) for (const o of this.photos.filter(o => o !== p && o.retake && o.type === p.type && o.page === p.page && o.qs.length && o.qs.every(x => p.qs.some(y => y.q === x.q)))) this.removePhoto(o.id);
+      if (!p.retake) for (const o of this.photos.filter(o => o !== p && o.retake && o.type === p.type && o.page === p.page && (o.qs.length || o.page) && o.qs.every(x => p.qs.some(y => y.q === x.q)))) this.removePhoto(o.id);
       if (f.params && !this.paramRule.includes(f.params)) { this.paramRule += (this.paramRule ? "\n" : "") + f.params; this.solveParams(); }
       for (const { q } of p.qs) this.dirtyQs.add(q);
       // a late page may be the figure or definition an answer was missing, even with no question number on it
-      if (this.started) for (const [q, r] of Object.entries(this.rows)) if (!r.param && (r.conf === "低" || /看不清/.test(r.ans))) this.dirtyQs.add(+q);
+      if (this.started) for (const [q, r] of Object.entries(this.rows)) if (!r.param && r.st === "done" && (r.conf === "低" || /看不清/.test(r.ans))) this.dirtyQs.add(+q);
     } catch (e) { p.st = "err"; p.err = e.message; }
     this.changed(); this.pump();
   }
