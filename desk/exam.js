@@ -4,7 +4,7 @@
 // photo its questions are on, so a question can span the question paper and the answer sheet;
 // the other photos are files in its folder, which it opens itself when it needs them.
 const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm"), os = require("node:os");
-const { runClaude } = require("./claude");
+const { runClaude } = require("./claude"), { list } = require("./notes");
 const PROMPT = require("./prompts");
 
 const ER = vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../render.js"), "utf8") + ";ER");
@@ -119,6 +119,12 @@ class Exam {
     if (out.length) out.at(-1).cache_control = { type: "ephemeral" };
     return out;
   }
+  // The lecture notes from notes.js, if any: a worker searches them when the photos are not enough.
+  notes(dir) {
+    const to = path.join(dir, "notes");
+    try { fs.cpSync(this.opts.notes, to, { recursive: true }); } catch { return ""; }   // none downloaded: answer without them
+    return list(to).length ? `課程講義的文字檔在 ${to}：${list(to).join("、")}（檔名是上課日期）。${PROMPT.NOTES}\n\n` : "";
+  }
   // Each worker gets its own scratch folder: they all like to write a.py
   folder() { return fs.mkdtempSync(path.join(this.cwd, "w")); }
   claude(j, o) { return runClaude({ model: this.opts.model, effort: this.opts.effort, signal: j.ctrl.signal, ...o, cwd: o.cwd || this.folder() }); }
@@ -230,7 +236,7 @@ class Exam {
         this.changed();
         const photos = this.pick(qs), cwd = this.folder();
         return this.claude(j, { cwd, system: PROMPT.SOLVE, bash: true, effort: check ? this.opts.checkEffort : this.opts.effort,
-          content: [...this.images(photos), { type: "text", text: `${this.rest(photos, cwd)}${params}請回答第 ${range(qs)} 題。${known}` }], onText: t => { if (Date.now() - shown < 200) return; shown = Date.now(); take(t, false); this.changed(); } });
+          content: [...this.images(photos), { type: "text", text: `${this.rest(photos, cwd)}${this.notes(cwd)}${params}請回答第 ${range(qs)} 題。${known}` }], onText: t => { if (Date.now() - shown < 200) return; shown = Date.now(); take(t, false); this.changed(); } });
       });
       take(r.text, true);
     } catch (e) { this.lastErr = e.message; }
@@ -250,8 +256,8 @@ class Exam {
     const a = { id: ++this.seq, q: text, ans: "", st: "run" }; this.asks.push(a);
     try {
       const board = Object.entries(this.rows).filter(([, r]) => r.ans).map(([q, r]) => `第 ${q} 題：${r.ans}`).join("\n");
-      const r = await this.job("追問", j => this.claude(j, { system: PROMPT.SOLVE + "\n這次是學生的追問：直接簡短回答問題，不用上面的輸出格式。", bash: true,
-        content: [...this.images(), { type: "text", text: `目前的答案：\n${board}\n\n追問：${text}` }], onText: t => { a.ans = t; this.changed(); } }), true);
+      const r = await this.job("追問", (j, cwd = this.folder()) => this.claude(j, { cwd, system: PROMPT.SOLVE + "\n這次是學生的追問：直接簡短回答問題，不用上面的輸出格式。", bash: true,
+        content: [...this.images(), { type: "text", text: `${this.notes(cwd)}目前的答案：\n${board}\n\n追問：${text}` }], onText: t => { a.ans = t; this.changed(); } }), true);
       a.ans = r.text; a.st = "done";
     } catch (e) { a.st = "err"; a.ans = e.message; }
     this.changed();

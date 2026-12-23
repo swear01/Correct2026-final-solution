@@ -4,12 +4,12 @@
 const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), crypto = require("node:crypto");
 const { spawn, spawnSync, execFile } = require("node:child_process");
 const { Exam } = require("./exam");
-const { killAll } = require("./claude");
+const { killAll } = require("./claude"), notes = require("./notes");
 
 const env = process.env, PORT = +(env.DESK_PORT || 8090), DATA = path.resolve(env.DESK_DATA || path.join(__dirname, "data"));
 const opts = {
   model: env.DESK_MODEL || "opus", effort: env.DESK_EFFORT || "medium", checkEffort: env.DESK_CHECK_EFFORT || "high",
-  indexModel: env.DESK_INDEX_MODEL || "sonnet", workers: +(env.DESK_WORKERS || 12), batch: +(env.DESK_BATCH || 5), check: env.DESK_CHECK !== "0",
+  indexModel: env.DESK_INDEX_MODEL || "sonnet", workers: +(env.DESK_WORKERS || 12), batch: +(env.DESK_BATCH || 5), check: env.DESK_CHECK !== "0", notes: notes.DIR,
 };
 fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
 const cfgFile = path.join(DATA, "config.json");
@@ -153,7 +153,7 @@ server.listen(PORT, () => {
   let used = 0; try { used = fs.statSync(path.join(DATA, config.exam, "state.json")).mtimeMs; } catch {}
   openExam(Date.now() - used < 2 * 36e5 ? config.exam : stamp());
   const local = `http://localhost:${PORT}/?k=${config.key}`;
-  console.log(`電腦：${local}\n${hosts().map(h => `手機（${h.via === "wifi" ? "熱點或 Wi-Fi" : "Tailscale"}）：${link(h)}`).join("\n")}\n連線碼：${config.code}`);
+  console.log(`電腦：${local}\n${hosts().map(h => `手機（${h.via === "wifi" ? "熱點或 Wi-Fi" : "Tailscale"}）：${link(h)}`).join("\n")}\n連線碼：${config.code}\n${notes.list(notes.DIR).length ? `講義：${notes.list(notes.DIR).length} 份` : "沒有講義（有網路時執行 node desk/notes.js 下載）"}`);
   if (process.platform === "darwin" && !env.DESK_NO_OPEN) {
     spawn("caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" }).on("error", () => {});
     spawn("open", [local], { stdio: "ignore" }).on("error", () => {});

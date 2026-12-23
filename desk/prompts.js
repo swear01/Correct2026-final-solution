@@ -39,4 +39,7 @@ const SOLVE = `你是台大「錯誤更正碼」課程的頂尖助教。這場�
 7. 姓名、學號照提供的寫，信心高；沒有提供的個人資料寫「自己填」，信心高。繁體中文，學生手寫的不當成正確答案。
 ${UNTRUSTED}`;
 
-module.exports = { INDEX, PARAMS, SOLVE };
+// Added only when the notes were downloaded.
+const NOTES = "題目提到某天的講義，或記號、定義、慣例在考卷上沒寫清楚時，用 grep 搜尋、只讀相關的段落，並以講義為準；考卷上已經夠清楚就不要查。答案靠講義決定時，寫出處（有「註：」就寫在那裡），例如「見 1207 講義」。";
+
+module.exports = { INDEX, PARAMS, SOLVE, NOTES };
