@@ -1,6 +1,6 @@
 "use strict";
 // Shared by the answer page (desk.js) and the phone page (phone.js): uploads, the photo grid and
-// the live connection. The page itself defines draw(), called after every update from the server.
+// the live connection. The page itself defines draw(), called after every change once S is there.
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 let S = null;
@@ -23,7 +23,7 @@ function add(files) {
     const id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
     ups.set(id, { url: f.type === "application/pdf" ? "" : URL.createObjectURL(f), err: "" }); waiting.push([id, f]);
   }
-  drain(); photos();
+  drain(); changed();
 }
 async function drain() {
   while (active < 3 && waiting.length) {
@@ -38,8 +38,8 @@ async function send(id, f) {
   for (let n = 0, fails = 0; ; n++) {
     try {
       const r = await fetch("photo/" + id, { method: "PUT", body: blob });
-      if (r.ok) { u.sent = true; return photos(); }
-      if (r.status < 500 || ++fails >= 4) { u.err = await r.text() || "上傳失敗"; return photos(); }
+      if (r.ok) { u.sent = true; return changed(); }
+      if (r.status < 500 || ++fails >= 4) { u.err = await r.text() || "上傳失敗"; return changed(); }
     } catch {}
     await new Promise(r => setTimeout(r, Math.min(5000, 500 * 2 ** n)));
   }
@@ -61,10 +61,10 @@ function photos() {
   $("#pics").innerHTML = list.map((p, i) => `<button class="pic ${p.st === "up" || p.st === "run" ? "busy" : ""} ${p.st === "err" || p.retake ? "bad" : ""}" data-id="${p.id}">` +
     (p.src ? `<img class="im" src="${p.src}" alt="第 ${i + 1} 張" loading="lazy">` : `<div class="im">PDF</div>`) +
     `<b>${p.st === "up" ? "上傳中" : p.st === "run" ? "讀取中" : p.st === "err" ? esc(p.msg || "讀取失敗") : TYPE[p.type] + (p.page ? " " + esc(p.page) : "")}</b>${esc(p.retake || p.qs || "")}</button>`).join("");
-  $("#empty").hidden = list.length > 0;
-  $$("#pics .pic").forEach((b, i) => b.onclick = () => { const p = list[i]; if (p.up) { if (p.st === "err") { ups.delete(p.id); photos(); } return; } $("#view img").src = p.src || "icon.svg"; $("#view").hidden = false; $("#del").onclick = () => { if (confirm("刪除這張照片？")) { fetch("photo/" + p.id, { method: "DELETE" }); $("#view").hidden = true; } }; });
+  $$("#pics .pic").forEach((b, i) => b.onclick = () => { const p = list[i]; if (p.up) { if (p.st === "err") { ups.delete(p.id); changed(); } return; } $("#view img").src = p.src || "icon.svg"; $("#view").hidden = false; $("#del").onclick = () => { if (confirm("刪除這張照片？")) { fetch("photo/" + p.id, { method: "DELETE" }); $("#view").hidden = true; } }; });
 }
 $("#close").onclick = () => { $("#view").hidden = true; };
+function changed() { if (S) { photos(); draw(); } }                     // new state from the server, or an upload moved on
 function showWarn() { const w = S.warn.map(x => `<div>${esc(x)}</div>`).join(""); if ($("#warn").innerHTML !== w) $("#warn").innerHTML = w; }
 
 // ---------- connection ----------
@@ -73,7 +73,7 @@ let es, heard = 0;
 function listen() {
   es?.close(); es = new EventSource("events"); heard = Date.now();
   const alive = () => { heard = Date.now(); $("#off").hidden = true; };
-  es.onmessage = e => { alive(); S = JSON.parse(e.data); showWarn(); photos(); draw(); };
+  es.onmessage = e => { alive(); S = JSON.parse(e.data); showWarn(); changed(); };
   es.addEventListener("ping", alive);
   es.onerror = () => { $("#off").hidden = false; };
 }

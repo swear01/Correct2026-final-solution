@@ -11,6 +11,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7   # v6.0.3+ handles SHA-256 repositories like this one
       - name: Test (fake claude)

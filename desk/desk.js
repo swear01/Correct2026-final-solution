@@ -90,7 +90,8 @@ function draw() {
   skew = S.now - Date.now();
   if (!$("#me").contains(document.activeElement)) { $("#sid").value = S.config.sid || ""; $("#name").value = S.config.name || ""; }
   linked();
-  for (const b of [$("#go"), $("#deskgo")]) { b.disabled = !S.photos.length && !ups.size; b.hidden = !!S.started; }
+  const none = !S.photos.length && !ups.size; $("#empty").hidden = !none;
+  for (const b of [$("#go"), $("#deskgo")]) { b.disabled = none; b.hidden = !!S.started; }
   answers(); status();
 }
 // QR code on the computer; it folds away once a phone is connected

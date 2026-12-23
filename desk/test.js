@@ -51,12 +51,15 @@ test("one exam, start to finish", async () => {
   const ip = Object.values(os.networkInterfaces()).flat().find(a => a.family === "IPv4" && !a.internal)?.address;
   if (ip) {
     const asPhone = (method, p, body) => new Promise((ok, no) => http.request({ host: "127.0.0.1", localAddress: ip, port: PORT, path: p, method, headers: { cookie } }, r => {
-      let s = ""; r.on("data", d => { s += d; if (p === "/events") { ok([r.statusCode, s]); r.destroy(); } }); r.on("end", () => ok([r.statusCode, s])); r.on("error", () => {});
+      let s = ""; r.on("data", d => { s += d; if (p === "/events") { ok([r.statusCode, s]); r.destroy(); } }); r.on("end", () => ok([r.statusCode, s])); r.on("error", no);
     }).on("error", no).end(body));
     assert.match((await asPhone("GET", "/"))[1], /phone\.js/);
     assert.deepEqual(Object.keys(JSON.parse((await asPhone("GET", "/events"))[1].slice(6))), ["photos", "warn"]);
     assert.equal((await asPhone("POST", "/do", '{"a":"start"}'))[0], 403);
-    assert.equal((await asPhone("GET", "/connect"))[0], 403);
+    for (const p of ["/connect", "/desk.js"]) assert.equal((await asPhone("GET", p))[0], 403);
+    assert.equal((await asPhone("PUT", "/photo/from-phone", Buffer.from([0xff, 0xd8, 0xff, 0x7b, 0x7d])))[0], 204);
+    await until(s => s.photos[0]?.id === "from-phone" && s.photos[0].st !== "run");
+    assert.equal((await asPhone("DELETE", "/photo/from-phone"))[0], 204);
   }
   assert.match(await (await req("/")).text(), /desk\.js/);
 

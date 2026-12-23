@@ -19,7 +19,6 @@ button:focus-visible, input:focus-visible { outline:2px solid var(--acc); outlin
 .pic b { color:var(--fg); font-weight:500; font-size:14px; }
 .pic.busy .im { opacity:.4; animation:pulse 1.2s infinite alternate; }
 .pic.bad b, .pic.bad { color:var(--bad); }
-#empty { color:var(--mut); padding:16vh 0; text-align:center; font-size:19px; }
 @keyframes pulse { from { opacity:.3; } to { opacity:.9; } }
 
 /* bottom actions: thumb reach */

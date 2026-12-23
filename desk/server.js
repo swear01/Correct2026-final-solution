@@ -22,11 +22,10 @@ const clients = new Set();
 const send = m => { for (const c of clients) if (!c.destroyed && !c.writableEnded) c.write(typeof m === "function" ? m(c.phone) : m); };
 let sendT = null, exam;
 // `phones`: open pages that are not on this computer; `net` tells the page when to fetch new QR codes
-const state = phone => {
-  const v = exam.view();
+const state = (phone, v = exam.view()) => {
   return `data: ${JSON.stringify(phone ? { photos: v.photos, warn: v.photoWarn } : { ...v, phones: [...clients].filter(c => c.phone).length, net: hosts().map(h => h.ip).join() })}\n\n`;
 };
-const push = () => { sendT ??= setTimeout(() => { sendT = null; const m = [state(false), state(true)]; send(phone => m[+phone]); }, 150); };
+const push = () => { sendT ??= setTimeout(() => { sendT = null; const v = exam.view(), m = [state(false, v), state(true, v)]; send(phone => m[+phone]); }, 150); };
 function openExam(name) {
   exam = new Exam({ dir: path.join(DATA, name), config: { sid: config.sid || "", name: config.name || "" }, opts, onChange: push });
   config.exam = name; saveConfig(); exam.resume();
@@ -34,6 +33,7 @@ function openExam(name) {
 function stamp() { return new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19).replace(/[T:]/g, "-"); }
 
 const FILES = { "/": ["desk/index.html", "text/html"], "/desk.js": ["desk/desk.js", "text/javascript"], "/base.css": ["desk/base.css", "text/css"], "/photos.js": ["desk/photos.js", "text/javascript"], "/phone.js": ["desk/phone.js", "text/javascript"], "/render.js": ["render.js", "text/javascript"], "/katex.min.js": ["katex.min.js", "text/javascript"], "/icon.svg": ["icon.svg", "image/svg+xml"] };
+const CAMERA = ["/", "/events", "/base.css", "/photos.js", "/phone.js", "/icon.svg"];   // all a phone may use, besides /photo/
 const HEAD = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
   "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
 
@@ -93,7 +93,7 @@ const server = http.createServer(async (req, res) => {
     const cookie = (req.headers.cookie || "").match(/(?:^|;\s*)desk=([^;]+)/);
     if (!byKey && !(cookie && same(cookie[1], config.key))) return p === "/" || p === "/login" ? login(403, "") : reply(403, "請重新連線");
 
-    if (phone && (p === "/do" || p === "/connect")) return reply(403, "請在電腦上操作");
+    if (phone && !CAMERA.includes(p) && !p.startsWith("/photo/")) return reply(403, "請在電腦上操作");
     if (req.method === "GET") {
       if (p === "/" && phone) return reply(200, fs.readFileSync(path.join(__dirname, "phone.html")), "text/html", byKey ? setCookie() : {});
       if (FILES[p]) return reply(200, fs.readFileSync(path.join(__dirname, "..", FILES[p][0])), FILES[p][1], byKey ? setCookie() : {});
