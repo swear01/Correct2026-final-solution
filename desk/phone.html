@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1113">
+<link rel="icon" href="icon.svg">
+<title>拍考卷</title>
+<link rel="stylesheet" href="base.css">
+<style>
+header { position:sticky; top:0; z-index:5; background:var(--bg); padding:env(safe-area-inset-top) 20px 0; }
+#status { margin:0; padding:18px 0 14px; font-size:22px; line-height:1.4; font-weight:600; font-variant-numeric:tabular-nums; }
+main { padding:0 20px calc(120px + env(safe-area-inset-bottom)); }
+#warn { padding:0 0 16px; }
+#dock button { height:84px; font-size:20px; }
+</style>
+</head>
+<body>
+<div id="off" hidden>連不到電腦，重新連線中</div>
+<header><h1 id="status"></h1></header>
+<main><div id="warn"></div><div id="empty" hidden></div><div id="pics"></div></main>
+<nav id="dock"><button id="cam" class="solid">拍照</button><button id="album">相簿</button></nav>
+<input id="fcam" type="file" accept="image/*" capture="environment" hidden>
+<input id="falbum" type="file" accept="image/*,application/pdf" multiple hidden>
+<div id="view" hidden><img alt=""><div><button id="del">刪除</button><button id="close">關閉</button></div></div>
+<script src="photos.js"></script><script src="phone.js"></script>
+</body>
+</html>

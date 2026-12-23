@@ -1,6 +1,6 @@
 "use strict";
 const { test, after } = require("node:test"), assert = require("node:assert/strict");
-const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), path = require("node:path"), { spawn } = require("node:child_process");
+const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), http = require("node:http"), path = require("node:path"), { spawn } = require("node:child_process");
 const { makeBatches, range } = require("./exam"), { tooOld } = require("./claude");
 
 test("batches keep a question group together", () => {
@@ -46,6 +46,19 @@ test("one exam, start to finish", async () => {
   assert.equal(typed.headers.get("set-cookie").split(";")[0], cookie);
   assert.equal((await req("/")).status, 200);
   assert.equal((await req("/photo/notimage1", { method: "PUT", body: "hello" })).status, 415);
+
+  // Another device is a camera: it can send photos, but gets no answers and no controls.
+  const ip = Object.values(os.networkInterfaces()).flat().find(a => a.family === "IPv4" && !a.internal)?.address;
+  if (ip) {
+    const asPhone = (method, p, body) => new Promise((ok, no) => http.request({ host: "127.0.0.1", localAddress: ip, port: PORT, path: p, method, headers: { cookie } }, r => {
+      let s = ""; r.on("data", d => { s += d; if (p === "/events") { ok([r.statusCode, s]); r.destroy(); } }); r.on("end", () => ok([r.statusCode, s])); r.on("error", () => {});
+    }).on("error", no).end(body));
+    assert.match((await asPhone("GET", "/"))[1], /phone\.js/);
+    assert.deepEqual(Object.keys(JSON.parse((await asPhone("GET", "/events"))[1].slice(6))), ["photos", "warn"]);
+    assert.equal((await asPhone("POST", "/do", '{"a":"start"}'))[0], 403);
+    assert.equal((await asPhone("GET", "/connect"))[0], 403);
+  }
+  assert.match(await (await req("/")).text(), /desk\.js/);
 
   await act({ a: "me", sid: "B1", name: "王小明" });
   // question 3 is described on the question paper and its grid is on the answer sheet

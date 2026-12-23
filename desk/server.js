@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 "use strict";
-// node desk/server.js — run on the computer; phones on the same network upload photos to it.
+// node desk/server.js — run on the computer, which shows the answers; phones on the same network only send photos.
 const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), crypto = require("node:crypto");
 const { spawn, spawnSync } = require("node:child_process");
 const { Exam } = require("./exam");
@@ -19,18 +19,21 @@ config.code ||= String(crypto.randomInt(1e6)).padStart(6, "0");              // 
 const saveConfig = () => fs.writeFileSync(cfgFile, JSON.stringify(config), { mode: 0o600 });
 
 const clients = new Set();
-const send = m => { for (const c of clients) if (!c.destroyed && !c.writableEnded) c.write(m); };
+const send = m => { for (const c of clients) if (!c.destroyed && !c.writableEnded) c.write(typeof m === "function" ? m(c.phone) : m); };
 let sendT = null, exam;
 // `phones`: open pages that are not on this computer; `net` tells the page when to fetch new QR codes
-const state = () => `data: ${JSON.stringify({ ...exam.view(), phones: [...clients].filter(c => c.phone).length, net: hosts().map(h => h.ip).join() })}\n\n`;
-const push = () => { sendT ??= setTimeout(() => { sendT = null; const m = state(); send(m); }, 150); };
+const state = phone => {
+  const v = exam.view();
+  return `data: ${JSON.stringify(phone ? { photos: v.photos, warn: v.photoWarn } : { ...v, phones: [...clients].filter(c => c.phone).length, net: hosts().map(h => h.ip).join() })}\n\n`;
+};
+const push = () => { sendT ??= setTimeout(() => { sendT = null; const m = [state(false), state(true)]; send(phone => m[+phone]); }, 150); };
 function openExam(name) {
   exam = new Exam({ dir: path.join(DATA, name), config: { sid: config.sid || "", name: config.name || "" }, opts, onChange: push });
   config.exam = name; saveConfig(); exam.resume();
 }
 function stamp() { return new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19).replace(/[T:]/g, "-"); }
 
-const FILES = { "/": ["desk/index.html", "text/html"], "/desk.js": ["desk/desk.js", "text/javascript"], "/render.js": ["render.js", "text/javascript"], "/katex.min.js": ["katex.min.js", "text/javascript"], "/icon.svg": ["icon.svg", "image/svg+xml"] };
+const FILES = { "/": ["desk/index.html", "text/html"], "/desk.js": ["desk/desk.js", "text/javascript"], "/base.css": ["desk/base.css", "text/css"], "/photos.js": ["desk/photos.js", "text/javascript"], "/phone.js": ["desk/phone.js", "text/javascript"], "/render.js": ["render.js", "text/javascript"], "/katex.min.js": ["katex.min.js", "text/javascript"], "/icon.svg": ["icon.svg", "image/svg+xml"] };
 const HEAD = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
   "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
 
@@ -74,7 +77,7 @@ const setCookie = () => ({ "set-cookie": `desk=${config.key}; HttpOnly; SameSite
 
 const server = http.createServer(async (req, res) => {
   let url; try { url = new URL(req.url, "http://x"); } catch { res.writeHead(400); return res.end(); }
-  const p = url.pathname;
+  const p = url.pathname, phone = req.socket.remoteAddress !== req.socket.localAddress;   // any other device is a camera: photos only
   const reply = (code, data = "", type = "text/plain", extra = {}) => { res.writeHead(code, { ...HEAD, "content-type": `${type}; charset=utf-8`, ...extra }); res.end(data); };
   try {
     const login = (code, msg) => reply(code, LOGIN(msg), "text/html", { "content-security-policy": HEAD["content-security-policy"].replace("form-action 'none'", "form-action 'self'") });
@@ -90,13 +93,15 @@ const server = http.createServer(async (req, res) => {
     const cookie = (req.headers.cookie || "").match(/(?:^|;\s*)desk=([^;]+)/);
     if (!byKey && !(cookie && same(cookie[1], config.key))) return p === "/" || p === "/login" ? login(403, "") : reply(403, "請重新連線");
 
+    if (phone && (p === "/do" || p === "/connect")) return reply(403, "請在電腦上操作");
     if (req.method === "GET") {
+      if (p === "/" && phone) return reply(200, fs.readFileSync(path.join(__dirname, "phone.html")), "text/html", byKey ? setCookie() : {});
       if (FILES[p]) return reply(200, fs.readFileSync(path.join(__dirname, "..", FILES[p][0])), FILES[p][1], byKey ? setCookie() : {});
       if (p === "/events") {
         res.writeHead(200, { ...HEAD, "content-type": "text/event-stream" });
-        res.phone = req.socket.remoteAddress !== req.socket.localAddress;
+        res.phone = phone;
         res.on("error", () => {});                                       // a phone that vanished must not stop the server
-        clients.add(res); res.write(state()); if (res.phone) push();
+        clients.add(res); res.write(state(phone)); if (res.phone) push();
         return req.on("close", () => { clients.delete(res); if (res.phone) push(); });
       }
       if (p === "/connect") return reply(200, JSON.stringify({ code: config.code, hosts: hosts().map(h => ({ via: h.via, at: `${h.ip}:${PORT}`, qr: qr(link(h)) })) }), "application/json");

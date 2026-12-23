@@ -1,6 +1,6 @@
 "use strict";
-// Shared by app.js (phone / web) and viewer.js (computer viewer served by the phone):
-// parses "### N / 答案： / 信心：" blocks and renders one group's comparison card.
+// Shared by the answer page (desk/desk.js) and the server (desk/exam.js):
+// parses "### N / 答案： / 信心：" blocks, compares answers and renders them.
 
 const ER = (() => {
   function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -51,36 +51,6 @@ const ER = (() => {
     }
     return out.join("").replace(/\u0000(\d+)\u0000/g, (_, k) => keep[+k]).replace(/(<br>)+$/, "");
   }
-  const hasMath = s => /\$|\\[(\[]/.test(s);
-
-  // Replace the board's HTML without losing where the user has scrolled a wide table, and not
-  // while a finger is on it (the board redraws every second while answers come in).
-  function swap(box, html) {
-    if (!box._watch) {
-      box._watch = true;
-      box.addEventListener("pointerdown", () => { box._busy = true; }, true);
-      const up = () => setTimeout(() => { box._busy = false; }, 400);
-      box.addEventListener("pointerup", up, true); box.addEventListener("pointercancel", up, true);
-      box.addEventListener("touchend", up, true);
-    }
-    if (box.dataset.html === html || box._busy) return false;
-    const key = el => { const tr = el.closest("tr"), q = tr && tr.querySelector("td.q"); return (q ? q.textContent : "") + "#" + [...(tr || box).querySelectorAll(".rx")].indexOf(el); };
-    const pos = new Map([...box.querySelectorAll(".rx")].filter(el => el.scrollLeft).map(el => [key(el), el.scrollLeft]));
-    box.dataset.html = html; box.innerHTML = html;
-    fit(box);
-    if (pos.size) box.querySelectorAll(".rx").forEach(el => { const x = pos.get(key(el)); if (x) el.scrollLeft = x; });
-    return true;
-  }
-  // An answer (wide LaTeX, a table) a little too wide is shrunk to fit, down to 55%; wider ones scroll.
-  function fit(box) {
-    box.querySelectorAll(".rx").forEach(el => {
-      el.style.zoom = "";
-      const w = el.clientWidth, sw = el.scrollWidth;
-      if (w && sw > w + 1) el.style.zoom = Math.max(0.55, w / sw).toFixed(3);
-    });
-  }
-  let fitT; addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeout(() => document.querySelectorAll("#answersGrid").forEach(fit), 150); });
-
   // An answer listing ≥3 edges like "00→10: 5" (trellis branches, state diagrams) gets a drawing:
   // from-states on the left, to-states on the right, the value on each edge near its start, and
   // "state 10 = −4" values next to the right-hand states.
@@ -143,36 +113,8 @@ const ER = (() => {
     }
     return false;
   }
-  const BLANK = /^(（?空白）?|沒寫|未作答|-|—|無)?$/;
-
-  // s: boardState() from app.js — { params, sheet, rows: [{ q, ans, conf, note, unclear, copy, stu, fmt, verdict }],
-  //   jobs: [{ id, title, who, status, secs, err, note }], raw: [{ id, title, text }] }
-  function boardHTML(s, rawOpen) {
-    const jobs = s.jobs.filter(j => j.status !== "done").map(j => `<span class="st ${j.status}" ${j.status === "err" ? `data-retry="${j.id}" title="重送"` : ""}>${esc(j.title)} ${j.status === "run" ? "⏳" : j.status === "done" ? "✓" : "✗🔁"} ${j.secs}s</span>`).join("");
-    const notes = s.jobs.filter(j => j.status === "run" && j.note).map(j => `<div class="warn">${esc(j.title)}：${esc(j.note)}</div>`).join("");
-    const errs = s.jobs.filter(j => j.status === "err" && j.err).map(j => `<div class="errline">${esc(j.title)}：${esc(j.err)}</div>`).join("");
-    // confidence as the row tint: none = high, yellow = medium, red = low or unreadable (retake the photo)
-    const tint = r => r.unclear || r.conf === "低" ? " c-lo" : r.conf === "中" ? " c-mid" : "";
-    // only questions with an answer; what the student wrote is not shown, a wrong one turns the answer red
-    const list = s.rows.filter(r => r.ans || r.copy);
-    const rows = list.map(r => `<tr class="${r.unclear ? "unclear" : ""}${tint(r)}${r.verdict === "bad" ? " wrong" : ""}${/\n\s*\||\$\$[^$]{150,}\$\$/.test(r.copy || r.ans) ? " wide" : ""}"><td class="q">${r.q}</td><td>` +
-      (r.copy ? `<div class="copy rx">${rich(r.copy)}</div>` : r.ans ? `<div class="ans rx">${rich(r.ans)}</div>${edgeFig(r.ans)}` : "…") +
-(r.note ? `<div class="conf">${esc(r.note)}</div>` : "") + `</td></tr>`).join("");
-    // photos the AI could not read: retake these first
-    const missing = (s.missing || []).length ? `<div class="retake">📷 沒拍到 題目卷 第 ${s.missing.join("、")} 頁</div>` : "";
-    // question numbers skipped between 1 and the highest answered one: cut off, not photographed, or skipped
-    const have = new Set(list.map(r => +r.q)), top = Math.max(0, ...have), gaps = [];
-    for (let q = 1; q <= top; q++) if (!have.has(q)) { let e = q; while (e + 1 <= top && !have.has(e + 1)) e++; gaps.push(e > q ? `${q}–${e}` : `${q}`); q = e; }
-    const gap = gaps.length && list.length ? `<div class="retake">⚠️ 沒有答案：${gaps.join("、")}</div>` : "";
-    const retake = missing + gap + (s.retake || []).map(x => `<div class="retake">📷 重拍 ${x.kind}${x.page ? ` 第 ${esc(x.page)} 頁` : ""}（第 ${x.n} 張）：${esc(x.why)}</div>`).join("");
-    return `<div class="card">${retake}${jobs ? `<div>${jobs}</div>` : ""}${notes}${errs}
-      ${list.length ? `<table class="cmp">${rows}</table>
-      <div class="foot"><button data-a="rerun" class="mini">🔁 重跑</button></div>` : ""}
-      ${s.raw.length ? `<details ${rawOpen ? "open" : ""}><summary>原文</summary>${s.raw.map(x => `<div class="raw"><b>${esc(x.title)}</b>\n${esc(x.text)}</div>`).join("")}</details>` : ""}</div>`;
-  }
-
   // tap a drawing to see it full screen
   if (typeof document !== "undefined") document.addEventListener("click", e => { if (e.target.matches && e.target.matches("img.fig")) e.target.classList.toggle("zoom"); });
 
-  return { esc, plain, rich, parseAnswers, norm, same, BLANK, boardHTML, swap, edgeFig };
+  return { esc, rich, parseAnswers, same, edgeFig };
 })();

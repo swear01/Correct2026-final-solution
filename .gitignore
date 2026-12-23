@@ -1,7 +1,2 @@
-*.keystore
-*.apk
-android/local.properties
-android/.gradle/
-android/app/build/
-tests/sim/Caveat.ttf
 desk/data/
+*.keystore

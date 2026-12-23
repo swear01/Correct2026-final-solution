@@ -6,7 +6,7 @@ const fs = require("node:fs"), path = require("node:path"), vm = require("node:v
 const { runClaude } = require("./claude");
 const PROMPT = require("./prompts");
 
-const ER = vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../render.js"), "utf8") + ";ER", { addEventListener() {} });
+const ER = vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../render.js"), "utf8") + ";ER");
 
 // Consecutive questions, about `size` per batch, without splitting a question group (up to 12).
 function makeBatches(qs, groupOf, size) {
@@ -242,10 +242,12 @@ class Exam {
     const warn = this.photos.flatMap((p, i) => p.st === "err" ? [`第 ${i + 1} 張讀取失敗：${p.err}`] : p.retake ? [`重拍第 ${i + 1} 張：${p.retake}`] : []);
     if (!reading && missing.length) warn.push(`沒拍到第 ${range(missing)} 頁`);
     if (!reading && lone.length) warn.push(`沒拍到題目：${range(lone)}`);
+    const photoWarn = [...warn];                                         // the phone shows only these
     if (this.paramRule && !this.config.sid) warn.push("這份考卷要用學號算參數，請填學號");
     if (this.paramErr) warn.push(`學號參數：${this.paramErr}`);
     if (Object.values(this.rows).some(r => r.st === "err")) warn.push(`有題目沒算完${this.lastErr ? `：${this.lastErr}` : ""}`);
     return {
+      photoWarn,
       now: Date.now(), config: this.config, started: this.started, warn, asks: this.asks,
       photos: this.photos.map(({ id, mime, st, type, page, retake, qs }) => ({ id, pdf: mime === "application/pdf", st, type, page, retake, qs: range(new Set(qs.map(x => x.q))) })),
       rows: Object.entries(this.rows).map(([q, r]) => ({ q: +q, ...r })).sort((a, b) => a.q - b.q),

@@ -6,17 +6,12 @@
 <meta name="theme-color" content="#0f1113">
 <link rel="icon" href="icon.svg">
 <title>考卷</title>
+<link rel="stylesheet" href="base.css">
 <style>
 /* Question numbers are discs, like the ones printed on the exam, so the eye matches them quickly. */
-:root { color-scheme:dark; --bg:#0f1113; --fg:#f2efe8; --mut:#9a9fa5; --dim:#5a6067; --line:#262a2f; --acc:#7cc4a4; --mid:#f0be4c; --bad:#ff7f73; --press:#1a1e22; --ink:#101214; }
-* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html { scroll-padding-top:calc(116px + env(safe-area-inset-top)); }
-body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.6 -apple-system,"PingFang TC","Noto Sans TC",system-ui,sans-serif; }
-button, input { font:inherit; color:inherit; border-radius:0; }
-button { background:none; border:0; padding:0; cursor:pointer; touch-action:manipulation; }
-button:focus-visible, input:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
-[hidden] { display:none !important; }
-
+#go { flex:1.4 !important; }
+.solid:disabled { background:none; color:var(--dim); font-weight:400; }
 header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line); padding:env(safe-area-inset-top) 20px 0; }
 .bar { display:flex; align-items:center; gap:24px; height:56px; white-space:nowrap; }
 .tab { height:56px; font-size:18px; color:var(--mut); border-bottom:3px solid transparent; }
@@ -24,33 +19,13 @@ header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:
 #status { margin-left:auto; color:var(--mut); font-size:15px; font-variant-numeric:tabular-nums; overflow:hidden; text-overflow:ellipsis; }
 #prog { height:3px; background:var(--acc); width:0; margin:-2px -20px -1px; transition:width .3s; }
 main { padding:0 20px calc(110px + env(safe-area-inset-bottom)); }
-#warn { color:var(--bad); font-size:15px; padding-top:12px; }
-#warn:empty { display:none; }
-.solid { background:var(--acc); color:var(--ink); font-weight:600; } .solid:active { background:#65ad8d; }
-
 /* who, connection, photos */
 #me { display:grid; grid-template-columns:1fr 1.3fr; gap:20px; padding:18px 0 22px; }
 #me label { font-size:13px; color:var(--mut); }
 #me input { display:block; width:100%; background:none; border:0; border-bottom:1px solid var(--dim); padding:4px 0 7px; outline:0; font-size:19px; color:var(--fg); }
 #me input:focus { border-color:var(--acc); }
-#pics { display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:20px 14px; }
-.pic { display:flex; flex-direction:column; text-align:left; font-size:13px; line-height:1.45; color:var(--mut); }
-.pic .im { width:100%; aspect-ratio:3/4; object-fit:cover; object-position:top; background:var(--press); margin-bottom:8px; }
-.pic div.im { display:grid; place-items:center; }
-.pic b { color:var(--fg); font-weight:500; font-size:14px; }
-.pic.busy .im { opacity:.4; animation:pulse 1.2s infinite alternate; }
-.pic.bad b, .pic.bad { color:var(--bad); }
-#empty { color:var(--mut); padding:16vh 0; text-align:center; font-size:19px; }
 #side, #add { display:none; }
 #fresh { color:var(--mut); font-size:15px; padding:28px 0 16px; }
-
-/* bottom actions: thumb reach */
-#dock { position:fixed; z-index:6; left:0; right:0; bottom:0; display:flex; background:var(--bg); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
-#dock button { flex:1; height:68px; font-size:18px; }
-#dock button + button { border-left:1px solid var(--line); }
-#dock button:not(.solid):active { background:var(--press); }
-#go { flex:1.4 !important; }
-.solid:disabled { background:none; color:var(--dim); font-weight:400; }
 
 /* number discs */
 .n { display:grid; place-items:center; width:34px; height:34px; border-radius:50%; background:var(--fg); color:var(--ink); font-size:16px; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; border:1.5px solid transparent; }
@@ -58,8 +33,6 @@ main { padding:0 20px calc(110px + env(safe-area-inset-bottom)); }
 .wait .n, .run .n { background:none; border-color:var(--dim); color:var(--mut); }
 .run .n { animation:pulse 1.2s infinite alternate; }
 .ok .n { background:none; border-color:var(--line); color:var(--dim); animation:none; }
-@keyframes pulse { from { opacity:.3; } to { opacity:.9; } }
-
 /* answers */
 #map { display:grid; grid-template-columns:repeat(auto-fill,minmax(36px,1fr)); gap:4px 0; padding:16px 0 12px; }
 #map button { height:36px; display:grid; place-items:center; } #map .n { width:30px; height:30px; font-size:13px; }
@@ -90,11 +63,6 @@ svg.efig text { fill:var(--fg); font-size:13px; } svg.efig text.w { fill:var(--m
 .ask { border-bottom:1px solid var(--line); padding:14px 0; } .ask b { font-weight:500; color:var(--mut); }
 #askbar { display:flex; border-bottom:1px solid var(--dim); margin-top:20px; } #askbar input { flex:1; min-width:0; background:none; border:0; outline:0; height:54px; } #askbar button { padding:0 0 0 18px; color:var(--acc); }
 
-/* full-screen photo */
-#view { position:fixed; inset:0; z-index:20; background:#000; overflow:auto; } #view img { width:100%; display:block; }
-#view div { position:fixed; right:0; bottom:0; left:0; display:flex; background:var(--bg); padding-bottom:env(safe-area-inset-bottom); } #view button { flex:1; height:60px; } #del { color:var(--bad); }
-#off { position:fixed; z-index:30; left:0; right:0; top:0; padding:calc(6px + env(safe-area-inset-top)) 16px 6px; background:var(--bad); color:var(--ink); text-align:center; font-size:15px; }
-
 @media (min-width:1000px) {
   html { scroll-padding-top:80px; }
   header { padding:0 32px; } #prog { margin:-2px -32px -1px; }
@@ -121,7 +89,6 @@ svg.efig text { fill:var(--fg); font-size:13px; } svg.efig text.w { fill:var(--m
   #qr p { margin:10px 0 0; font-size:14px; color:var(--mut); } #qr b { display:block; color:var(--fg); font-size:17px; font-weight:500; font-variant-numeric:tabular-nums; user-select:all; }
 }
 @media (max-width:999px) { #deskgo { display:none; } }
-@media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
 </style>
 </head>
 <body>
@@ -136,7 +103,7 @@ svg.efig text { fill:var(--fg); font-size:13px; } svg.efig text.w { fill:var(--m
     <div id="me"><label>姓名<input id="name" autocomplete="off" enterkeyhint="done"></label><label>學號<input id="sid" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"></label></div>
     <div id="side"><button id="linked" aria-expanded="true">等手機連線</button><div id="connect"><div id="ways"></div><div id="qr"></div></div></div>
     <button id="deskgo" class="solid">開始作答</button>
-    <div id="empty">題目卷和答案卷都要拍</div>
+    <div id="empty">用手機拍，或把照片拖進來</div>
     <div id="pics"></div>
     <button id="add">加照片</button>
     <button id="fresh">換一份考卷</button>
@@ -151,10 +118,9 @@ svg.efig text { fill:var(--fg); font-size:13px; } svg.efig text.w { fill:var(--m
     <form id="askbar"><input id="ask" placeholder="追問" aria-label="追問" enterkeyhint="send"><button>送出</button></form>
   </section>
 </main>
-<nav id="dock"><button id="cam">拍照</button><button id="album">相簿</button><button id="go" class="solid">開始作答</button></nav>
-<input id="fcam" type="file" accept="image/*" capture="environment" hidden>
+<nav id="dock"><button id="album">加照片</button><button id="go" class="solid">開始作答</button></nav>
 <input id="falbum" type="file" accept="image/*,application/pdf" multiple hidden>
 <div id="view" hidden><img alt=""><div><button id="del">刪除</button><button id="close">關閉</button></div></div>
-<script src="katex.min.js"></script><script src="render.js"></script><script src="desk.js"></script>
+<script src="katex.min.js"></script><script src="render.js"></script><script src="photos.js"></script><script src="desk.js"></script>
 </body>
 </html>

@@ -1,0 +1,19 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7   # v6.0.3+ handles SHA-256 repositories like this one
+      - name: Test (fake claude)
+        run: |
+          for f in render.js desk/*.js; do node --check "$f"; done
+          node --test --test-timeout=120000 desk/test.js
