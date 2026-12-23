@@ -119,6 +119,12 @@ class Exam {
     if (out.length) out.at(-1).cache_control = { type: "ephemeral" };
     return out;
   }
+  // The lecture notes from notes.js, if any: a worker searches them when the photos are not enough.
+  notes(dir) {
+    if (!this.opts.notes || !fs.existsSync(this.opts.notes)) return "";
+    fs.cpSync(this.opts.notes, path.join(dir, "notes"), { recursive: true });
+    return `課程講義的文字檔在 ${path.join(dir, "notes")}：${fs.readdirSync(this.opts.notes).join("、")}（檔名是上課日期）。${PROMPT.NOTES}\n\n`;
+  }
   // Each worker gets its own scratch folder: they all like to write a.py
   folder() { return fs.mkdtempSync(path.join(this.cwd, "w")); }
   claude(j, o) { return runClaude({ model: this.opts.model, effort: this.opts.effort, cwd: this.folder(), signal: j.ctrl.signal, ...o }); }
@@ -230,7 +236,7 @@ class Exam {
         this.changed();
         const photos = this.pick(qs), cwd = this.folder();
         return this.claude(j, { cwd, system: PROMPT.SOLVE, bash: true, effort: check ? this.opts.checkEffort : this.opts.effort,
-          content: [...this.images(photos), { type: "text", text: `${this.rest(photos, cwd)}${params}請回答第 ${range(qs)} 題。${known}` }], onText: t => { if (Date.now() - shown < 200) return; shown = Date.now(); take(t, false); this.changed(); } });
+          content: [...this.images(photos), { type: "text", text: `${this.rest(photos, cwd)}${this.notes(cwd)}${params}請回答第 ${range(qs)} 題。${known}` }], onText: t => { if (Date.now() - shown < 200) return; shown = Date.now(); take(t, false); this.changed(); } });
       });
       take(r.text, true);
     } catch (e) { this.lastErr = e.message; }
@@ -250,8 +256,9 @@ class Exam {
     const a = { id: ++this.seq, q: text, ans: "", st: "run" }; this.asks.push(a);
     try {
       const board = Object.entries(this.rows).filter(([, r]) => r.ans).map(([q, r]) => `第 ${q} 題：${r.ans}`).join("\n");
-      const r = await this.job("追問", j => this.claude(j, { system: PROMPT.SOLVE + "\n這次是學生的追問：直接簡短回答問題，不用上面的輸出格式。", bash: true,
-        content: [...this.images(), { type: "text", text: `目前的答案：\n${board}\n\n追問：${text}` }], onText: t => { a.ans = t; this.changed(); } }), true);
+      const cwd = this.folder();
+      const r = await this.job("追問", j => this.claude(j, { cwd, system: PROMPT.SOLVE + "\n這次是學生的追問：直接簡短回答問題，不用上面的輸出格式。", bash: true,
+        content: [...this.images(), { type: "text", text: `${this.notes(cwd)}目前的答案：\n${board}\n\n追問：${text}` }], onText: t => { a.ans = t; this.changed(); } }), true);
       a.ans = r.text; a.st = "done";
     } catch (e) { a.st = "err"; a.ans = e.message; }
     this.changed();

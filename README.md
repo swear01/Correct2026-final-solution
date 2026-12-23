@@ -26,7 +26,8 @@
 3. 裝 QR code 工具：`brew install qrencode`。沒裝也能用，改成在手機輸入畫面上的網址。
 4. 電腦先連一次手機熱點，存好密碼。想多一條備用連線，就在電腦和手機都裝 Tailscale 並登入同一個帳號。
 5. 執行一次 `node desk/server.js`，填好姓名和學號。只存在這台電腦的 `desk/data/`，之後會自動帶入。
-6. 照下面的步驟用模擬考卷走一遍，**用熱點，不要用家裡的 Wi-Fi**，順便看速度。macOS 如果問要不要讓 `node` 接受連線，選允許。
+6. 下載老師的講義：`node desk/notes.js`。Claude 遇到「某日講義」或考卷沒寫清楚的定義時會自己去查，並在答案註明出處。考前一天再執行一次，拿到最新的。別門課可以在後面加講義 repo 的網址。
+7. 照下面的步驟用模擬考卷走一遍，**用熱點，不要用家裡的 Wi-Fi**，順便看速度。macOS 如果問要不要讓 `node` 接受連線，選允許。
 
 ## 考試時
 
@@ -65,6 +66,7 @@
 
 - 需要 Node 和已登入的 `claude`（2.1.354 以上，太舊會拒絕執行）。用的是你自己的 Claude 訂閱額度；環境變數裡的 `ANTHROPIC_API_KEY` 不會被使用。
 - 電腦以外的裝置連進來都只有拍照頁，拿不到答案。
+- 講義只取 repo 最上層的 `.ipynb`，轉成純文字，不含圖片，也不含子資料夾裡的歷屆考題和答案。
 - 照片和答案只存在電腦的 `desk/data/`（不進 git）。Claude 算數值用的 Bash 在沙盒裡，不能連網。
 - 可調的環境變數：`DESK_MODEL`（預設 `opus`）、`DESK_EFFORT`（`medium`）、`DESK_WORKERS`（`12`）、`DESK_BATCH`（每個 Claude 幾題，`5`）、`DESK_CHECK=0`（關掉自動複查）、`DESK_PORT`（`8090`）。
 - 測試：`node --test desk/test.js`
