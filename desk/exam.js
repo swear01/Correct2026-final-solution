@@ -46,6 +46,7 @@ class Exam {
     if (this.started) { for (const [q, r] of Object.entries(this.rows)) if (r.st === "err") this.dirtyQs.add(+q); this.pump(); }
   }
   changed() {
+    if (this.closed) return;
     this.onChange();
     clearTimeout(this.saveT); this.saveT = setTimeout(() => this.save(), 400);
   }
@@ -76,7 +77,7 @@ class Exam {
         for (let n = 1; ; n++) {
           try { return await run(j); }
           catch (e) {
-            if (j.ctrl.signal.aborted || n >= 3 || /limit|login|authenticat|找不到/i.test(e.message)) throw e;
+            if (j.ctrl.signal.aborted || n >= 3 || /limit|login|authenticat|找不到|請更新/i.test(e.message)) throw e;
             await new Promise(r => setTimeout(r, n * 1500));
           }
         }
@@ -86,7 +87,9 @@ class Exam {
   }
   file(p) { return path.join(this.dir, p.id); }
   block(p) {
-    const data = fs.readFileSync(this.file(p)).toString("base64");
+    this.b64 ??= new Map();                                             // every worker sends every photo
+    if (!this.b64.has(p.id)) this.b64.set(p.id, fs.readFileSync(this.file(p)).toString("base64"));
+    const data = this.b64.get(p.id);
     return { type: p.mime === "application/pdf" ? "document" : "image", source: { type: "base64", media_type: p.mime, data } };
   }
   // Same bytes first in every request, so workers after the first hit the prompt cache.
@@ -108,16 +111,16 @@ class Exam {
   }
   removePhoto(id) {
     const p = this.photos.find(x => x.id === id); if (!p) return;
-    this.photos = this.photos.filter(x => x !== p); fs.rmSync(this.file(p), { force: true });
+    this.photos = this.photos.filter(x => x !== p); fs.rmSync(this.file(p), { force: true }); this.b64?.delete(id);
     this.changed(); this.pump();
   }
   async index(p) {
     p.st = "run"; this.changed();
     try {
-      const f = await this.job("讀照片", j => this.claude(j, { system: PROMPT.INDEX, model: this.opts.indexModel, effort: "low", content: [this.block(p), { type: "text", text: "只輸出 JSON。" }] })
+      const f = await this.job("讀照片", j => this.claude(j, { system: PROMPT.INDEX, model: this.opts.indexModel, effort: "low", stallMs: 30000, content: [this.block(p), { type: "text", text: "只輸出 JSON。" }] })
         .then(r => JSON.parse(r.text.match(/\{[\s\S]*\}/)[0])), true);
       p.type = ["question", "sheet", "both"].includes(f.type) ? f.type : "question";
-      p.page = String(f.page ?? ""); p.retake = String(f.retake ?? "");
+      p.page = /^\d{1,2}$/.test(f.page) ? String(+f.page) : ""; p.retake = String(f.retake ?? "");
       p.qs = (Array.isArray(f.questions) ? f.questions : []).map(x => ({ q: +x.q, g: +x.g || +x.q })).filter(x => Number.isInteger(x.q) && x.q > 0 && x.q < 1000);
       p.st = "ok";
       if (!this.photos.includes(p)) return;
@@ -143,7 +146,9 @@ class Exam {
   }
   setConfig(c) {
     const old = { ...this.config }; Object.assign(this.config, c);
-    if (this.config.name !== old.name && this.started) this.redo(Object.keys(this.rows).map(Number).filter(q => /自己填|姓名/.test(this.rows[q].ans)));
+    // answers that spell out the old name or ID, or had none to use
+    const changed = [["name", /自己填|姓名/], ["sid", /自己填|學號/]].filter(([k]) => this.config[k] !== old[k]);
+    if (this.started && changed.length) this.redo(Object.keys(this.rows).map(Number).filter(q => changed.some(([k, re]) => re.test(this.rows[q].ans) || (old[k] && this.rows[q].ans.includes(old[k])))));
     if (this.config.sid === old.sid) return this.changed();
     // every answer may depend on the parameters
     if (this.paramRule) { if (this.started) this.markAll(); this.solveParams(); }
@@ -174,6 +179,7 @@ class Exam {
     const sid = (this.config.name ? `姓名：${this.config.name}\n` : "") + (this.config.sid ? `學號：${this.config.sid}\n` : "");
     const params = this.params ? `${sid}學生的個人參數（已算好，直接用）：\n${this.params.map(p => `第 ${p.q} 題：${p.ans}`).join("\n")}\n\n` : sid;
     const known = check ? `\n\n前一次的答案如下。請從頭獨立重算，再和它比較；它可能是錯的：\n${qs.map(q => `第 ${q} 題：${prev.get(q).ans}`).join("\n")}` : "";
+    let shown = 0;
     const take = (text, final) => {
       const found = [...ER.parseAnswers(text)];
       if (!final) found.pop();                                          // the last one is still being written
@@ -190,13 +196,13 @@ class Exam {
         for (const q of qs) if (own(q) && this.rows[q].st === "wait") this.rows[q].st = "run";
         this.changed();
         return this.claude(j, { system: PROMPT.SOLVE, bash: true, effort: check ? this.opts.checkEffort : this.opts.effort,
-          content: [...this.allPhotos(), { type: "text", text: `${params}請回答第 ${range(qs)} 題。${known}` }], onText: t => { take(t, false); this.changed(); } });
+          content: [...this.allPhotos(), { type: "text", text: `${params}請回答第 ${range(qs)} 題。${known}` }], onText: t => { if (Date.now() - shown < 200) return; shown = Date.now(); take(t, false); this.changed(); } });
       });
       take(r.text, true);
     } catch (e) { this.lastErr = e.message; }
     if (this.closed) return;
     for (const q of qs) if (own(q) && this.rows[q].st !== "done") {
-      if (check) Object.assign(this.rows[q], { st: "done", checked: true }); else this.rows[q].st = "err";
+      this.rows[q].st = "err";                                          // a failed recheck keeps the first answer
     }
     this.changed();
     if (!check) this.recheck(qs.filter(own));

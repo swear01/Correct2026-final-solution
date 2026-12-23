@@ -25,8 +25,8 @@ jobs:
         run: for f in app.js render.js viewer.js sw.js calc-worker.js tests/e2e.js; do node --check "$f"; done
       - name: Claude desk test (fake claude)
         run: |
-          node --check desk/desk.js
-          node --test desk/test.js
+          for f in desk/*.js; do node --check "$f"; done
+          node --test --test-timeout=120000 desk/test.js
       - name: Phone server test (real LocalServer.java on a plain JVM)
         run: |
           javac --release 17 -d "$RUNNER_TEMP/jt" $(find tests/java -name '*.java') android/app/src/main/java/tw/ecc/examai/LocalServer.java

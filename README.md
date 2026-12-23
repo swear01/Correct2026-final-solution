@@ -57,7 +57,7 @@
 
 ### 細節
 
-- 需要 Node 和已登入的 `claude`。用的是你自己的 Claude 訂閱額度；環境變數裡的 `ANTHROPIC_API_KEY` 不會被使用。
+- 需要 Node 和已登入的 `claude`（2.1.354 以上，太舊會拒絕執行）。用的是你自己的 Claude 訂閱額度；環境變數裡的 `ANTHROPIC_API_KEY` 不會被使用。
 - 照片和答案只存在電腦的 `desk/data/`（不進 git）。Claude 算數值用的 Bash 在沙盒裡，不能連網。
 - 可調的環境變數：`DESK_MODEL`（預設 `opus`）、`DESK_EFFORT`（`medium`）、`DESK_WORKERS`（`12`）、`DESK_BATCH`（每個 Claude 幾題，`5`）、`DESK_CHECK=0`（關掉自動複查）、`DESK_PORT`（`8090`）。
 - 測試：`node --test desk/test.js`

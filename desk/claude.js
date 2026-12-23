@@ -15,6 +15,14 @@ const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k
 // with allowUnsandboxedCommands off it cannot let anything out of the sandbox.
 const SANDBOX = JSON.stringify({ permissions: { allow: ["Bash"] }, sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: [] } } });
 
+// An older claude would ignore sandbox settings it does not know and run Bash unprotected, so refuse it.
+const NEED = [2, 1, 354];
+function tooOld(version) {
+  const v = String(version || "").match(/\d+/g)?.map(Number) || [];
+  for (let i = 0; i < 3; i++) if ((v[i] || 0) !== NEED[i]) return (v[i] || 0) < NEED[i];
+  return false;
+}
+
 function runClaude({ system, content, model, effort, bash = false, cwd, onText = () => {}, signal, stallMs = 180000 }) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error("已停止"));
@@ -34,6 +42,7 @@ function runClaude({ system, content, model, effort, bash = false, cwd, onText =
     const watch = setInterval(() => { if (Date.now() - last > stallMs) finish(new Error("太久沒有回應")); }, 2000);
     const line = l => {
       let j; try { j = JSON.parse(l); } catch { return; }
+      if (j.type === "system" && j.subtype === "init" && bash && tooOld(j.claude_code_version)) return finish(new Error(`請更新 claude（要 ${NEED.join(".")} 以上，現在是 ${j.claude_code_version || "未知"}）`));
       if (j.type === "stream_event") {
         const ev = j.event;
         if (ev.type === "content_block_start" && ev.content_block?.type === "text" && text) text += "\n";
@@ -58,4 +67,4 @@ function runClaude({ system, content, model, effort, bash = false, cwd, onText =
   });
 }
 
-module.exports = { runClaude, killAll };
+module.exports = { runClaude, killAll, tooOld };

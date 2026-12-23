@@ -19,10 +19,11 @@ config.code ||= String(crypto.randomInt(1e6)).padStart(6, "0");              // 
 const saveConfig = () => fs.writeFileSync(cfgFile, JSON.stringify(config), { mode: 0o600 });
 
 const clients = new Set();
+const send = m => { for (const c of clients) if (!c.destroyed && !c.writableEnded) c.write(m); };
 let sendT = null, exam;
 // `phones`: open pages that are not on this computer; `net` tells the page when to fetch new QR codes
 const state = () => `data: ${JSON.stringify({ ...exam.view(), phones: [...clients].filter(c => c.phone).length, net: hosts().map(h => h.ip).join() })}\n\n`;
-const push = () => { sendT ??= setTimeout(() => { sendT = null; const m = state(); for (const c of clients) c.write(m); }, 150); };
+const push = () => { sendT ??= setTimeout(() => { sendT = null; const m = state(); send(m); }, 150); };
 function openExam(name) {
   exam = new Exam({ dir: path.join(DATA, name), config: { sid: config.sid || "", name: config.name || "" }, opts, onChange: push });
   config.exam = name; saveConfig(); exam.resume();
@@ -93,6 +94,7 @@ const server = http.createServer(async (req, res) => {
       if (p === "/events") {
         res.writeHead(200, { ...HEAD, "content-type": "text/event-stream" });
         res.phone = req.socket.remoteAddress !== req.socket.localAddress;
+        res.on("error", () => {});                                       // a phone that vanished must not stop the server
         clients.add(res); res.write(state()); if (res.phone) push();
         return req.on("close", () => { clients.delete(res); if (res.phone) push(); });
       }
@@ -114,7 +116,7 @@ const server = http.createServer(async (req, res) => {
       else if (c.a === "copied") exam.setCopied(+c.q, c.ok);
       else if (c.a === "ask" && String(c.text || "").trim()) exam.ask(String(c.text).slice(0, 4000));
       else if (c.a === "me") { config.sid = String(c.sid || "").trim().slice(0, 20); config.name = String(c.name || "").trim().slice(0, 40); saveConfig(); exam.setConfig({ sid: config.sid, name: config.name }); }
-      else if (c.a === "new") { exam.close(); openExam(stamp()); push(); }                   // the old exam stays on disk
+      else if (c.a === "new") { let name = stamp(), n = 1; while (fs.existsSync(path.join(DATA, name))) name = `${stamp()}-${++n}`; exam.close(); openExam(name); push(); }                   // the old exam stays on disk
       else return reply(400);
       return reply(204);
     }
@@ -122,7 +124,7 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { if (!res.headersSent) reply(e.code === 413 ? 413 : 500, e.message); }
 });
 // A page that stops hearing this reconnects by itself (phones drop connections when the screen locks)
-setInterval(() => clients.forEach(c => c.write("event: ping\ndata:\n\n")), 8000).unref();
+setInterval(() => send("event: ping\ndata:\n\n"), 8000).unref();
 let net = ""; setInterval(() => { const n = hosts().map(h => h.ip).join(); if (n !== net) { net = n; push(); } }, 3000).unref();
 
 const stop = () => { exam?.close(); killAll(); process.exit(0); };

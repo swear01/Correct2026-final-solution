@@ -1,6 +1,6 @@
 "use strict";
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-let skew = 0, S = null, filter = "all", tab = "photos";
+let skew = 0, S = null, filter = "all";
 const post = c => fetch("do", { method: "POST", body: JSON.stringify(c) }).then(r => { if (!r.ok) throw 0; }).catch(() => { $("#off").hidden = false; });
 // ᾱ, γ̄: fonts misplace the combining bar, so draw it
 const rich = t => ER.rich(t).replace(/\u1fb1/g, "α\u0304").replace(/(\p{L})[\u0304\u0305]/gu, '<span class="ov">$1</span>');
@@ -21,7 +21,7 @@ let fitT; addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeo
 const wide = () => innerWidth >= 1000;
 
 function show(t) {
-  tab = t; scrollTo(0, 0);
+  scrollTo(0, 0);
   $("#photos").hidden = t !== "photos"; $("#answers").hidden = t !== "answers";
   $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   $("#dock").hidden = t !== "photos";
@@ -58,11 +58,12 @@ async function drain() {
 }
 async function send(id, f) {
   const blob = await shrink(f), u = ups.get(id);
-  for (let n = 0; ; n++) {
+  // A lost connection is retried until it is back; an error on the computer only a few times.
+  for (let n = 0, fails = 0; ; n++) {
     try {
       const r = await fetch("photo/" + id, { method: "PUT", body: blob });
       if (r.ok) { u.sent = true; return photos(); }
-      if (r.status < 500) { u.err = await r.text(); return photos(); }
+      if (r.status < 500 || ++fails >= 4) { u.err = await r.text() || "上傳失敗"; return photos(); }
     } catch {}
     await new Promise(r => setTimeout(r, Math.min(5000, 500 * 2 ** n)));
   }
@@ -82,7 +83,7 @@ function photos() {
   const have = new Set(S.photos.map(p => p.id));
   for (const [id, u] of ups) if (u.sent && have.has(id)) { if (u.url) URL.revokeObjectURL(u.url); ups.delete(id); }
   const list = [...S.photos.map(p => ({ ...p, src: p.pdf ? "" : "photo/" + p.id })), ...[...ups].filter(([id]) => !have.has(id)).map(([id, u]) => ({ id, src: u.url, st: u.err ? "err" : "up", up: true, msg: u.err }))];
-  const key = JSON.stringify(list); if (key === picKey) return; picKey = key;
+  const key = JSON.stringify(list) + !!S.started; if (key === picKey) return; picKey = key;
   $("#pics").innerHTML = list.map((p, i) => `<button class="pic ${p.st === "up" || p.st === "run" ? "busy" : ""} ${p.st === "err" || p.retake ? "bad" : ""}" data-id="${p.id}">` +
     (p.src ? `<img class="im" src="${p.src}" alt="第 ${i + 1} 張" loading="lazy">` : `<div class="im">PDF</div>`) +
     `<b>${p.st === "up" ? "上傳中" : p.st === "run" ? "讀取中" : p.st === "err" ? ER.esc(p.msg || "讀取失敗") : TYPE[p.type] + (p.page ? " " + ER.esc(p.page) : "")}</b>${ER.esc(p.retake || p.qs || "")}</button>`).join("");

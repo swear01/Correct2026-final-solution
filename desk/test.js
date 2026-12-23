@@ -1,7 +1,7 @@
 "use strict";
 const { test, after } = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { spawn } = require("node:child_process");
-const { makeBatches, range } = require("./exam");
+const { makeBatches, range } = require("./exam"), { tooOld } = require("./claude");
 
 test("batches keep a question group together", () => {
   const g = q => q >= 4 && q <= 9 ? 4 : q;
@@ -27,6 +27,10 @@ async function until(ok) {
   assert.fail("timed out");
 }
 const settled = s => s.rows.length && !s.jobs.length && s.rows.every(r => r.st === "done");
+
+test("a claude without the sandbox settings is refused", () => {
+  assert.deepEqual(["2.1.353", "1.9.999", undefined, "2.1.354", "2.2.0", "3.0.0"].map(tooOld), [true, true, true, false, false, false]);
+});
 
 test("one exam, start to finish", async () => {
   await new Promise(r => srv.stdout.once("data", r));
@@ -54,7 +58,7 @@ test("one exam, start to finish", async () => {
   s = await until(s => settled(s) && s.rows.length === 4);
   const solve = calls().filter(c => !c.index && /請回答/.test(c.ask));
   assert.ok(solve.length && solve.every(c => c.imgs === 2 && c.ask.includes("N = 000000007") && c.ask.includes("姓名：王小明")));    // every worker sees every photo
-  assert.ok(calls().every(c => !c.key));
+  assert.ok(calls().every(c => !c.key && c.sandbox.enabled && c.sandbox.failIfUnavailable && !c.sandbox.allowUnsandboxedCommands && !c.sandbox.network.allowedDomains.length));
   assert.equal(s.rows.find(r => r.q === 1).ans, "N = 000000007");
   assert.equal(s.rows.find(r => r.q === 3).cmp, "不同");
   const r5 = s.rows.find(r => r.q === 5);
@@ -70,7 +74,7 @@ test("one exam, start to finish", async () => {
   assert.equal(calls().slice(before).find(c => !c.index).imgs, 3);
   assert.equal(s.rows.find(r => r.q === 2).ok, true);
 
-  await act({ a: "new" });
+  for (let i = 0; i < 3; i++) await act({ a: "new" });               // within one second: still separate exams
   s = await until(s => !s.photos.length);
   assert.equal(s.rows.length, 0);
 });
