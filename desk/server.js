@@ -87,7 +87,7 @@ const setCookie = () => ({ "set-cookie": `desk=${config.key}; HttpOnly; SameSite
 
 const server = http.createServer(async (req, res) => {
   let url; try { url = new URL(req.url, "http://x"); } catch { res.writeHead(400); return res.end(); }
-  const p = url.pathname, phone = req.socket.remoteAddress !== req.socket.localAddress;   // any other device is a camera: photos only
+  const p = url.pathname, phone = req.socket.remoteAddress !== req.socket.localAddress || !!req.headers["x-forwarded-for"];   // any other device is a camera: photos only
   const reply = (code, data = "", type = "text/plain", extra = {}) => { res.writeHead(code, { ...HEAD, "content-type": `${type}; charset=utf-8`, ...extra }); res.end(data); };
   try {
     const login = (code, msg) => reply(code, LOGIN(msg), "text/html", { "content-security-policy": HEAD["content-security-policy"].replace("form-action 'none'", "form-action 'self'") });
