@@ -37,7 +37,7 @@ async function send(id, f) {
   // A lost connection is retried until it is back; an error on the computer only a few times.
   for (let n = 0, fails = 0; ; n++) {
     try {
-      const r = await fetch("photo/" + id, { method: "PUT", body: blob });
+      const r = await fetch("photo/" + id, { method: "PUT", body: blob, signal: AbortSignal.timeout(60000) });   // a phone that changed network can hang
       if (r.ok) { u.sent = true; return changed(); }
       if (r.status < 500 || ++fails >= 4) { u.err = await r.text() || "上傳失敗"; return changed(); }
     } catch {}
