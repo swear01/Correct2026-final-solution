@@ -2,7 +2,7 @@
 "use strict";
 // node desk/server.js — run on the computer, which shows the answers; phones on the same network only send photos.
 const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), os = require("node:os"), crypto = require("node:crypto");
-const { spawn, spawnSync } = require("node:child_process");
+const { spawn, spawnSync, execFile } = require("node:child_process");
 const { Exam } = require("./exam");
 const { killAll } = require("./claude");
 
@@ -52,6 +52,16 @@ function hosts() {
 const link = h => `http://${h.ip}:${PORT}/?k=${config.key}`;
 const qr = text => { const r = spawnSync("qrencode", ["-t", "SVG", "-m", "2", "-o", "-", text], { encoding: "utf8" }); return r.status === 0 ? r.stdout.slice(r.stdout.indexOf("<svg")) : ""; };
 
+// iPhone photos dropped in from a folder are HEIC, which most browsers and the API cannot read; macOS can convert them.
+const isHeic = b => /^ftyp(heic|heix|hevc|heim|heis|mif1|msf1)/.test(b.subarray(4, 12).toString("latin1"));
+async function heicToJpeg(b) {
+  const f = path.join(os.tmpdir(), "desk-" + crypto.randomUUID()), out = f + ".jpg";
+  try {
+    fs.writeFileSync(f, b, { mode: 0o600 });
+    await new Promise((ok, no) => execFile("sips", ["-s", "format", "jpeg", "-Z", "2000", f, "--out", out], { timeout: 30000 }, e => e ? no(e) : ok()));
+    return fs.readFileSync(out);
+  } catch { return b; } finally { fs.rmSync(f, { force: true }); fs.rmSync(out, { force: true }); }
+}
 function sniff(b) {
   if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
   if (b.subarray(0, 4).toString("latin1") === "\x89PNG") return "image/png";
@@ -110,10 +120,12 @@ const server = http.createServer(async (req, res) => {
       return reply(404);
     }
     if (req.method === "PUT" && /^\/photo\/[\w-]{6,60}$/.test(p)) {
-      const buf = await body(req, 25e6), mime = sniff(buf);
-      if (!mime) return reply(415, "不支援的檔案格式");
+      let buf = await body(req, 25e6); if (isHeic(buf)) buf = await heicToJpeg(buf);
+      const mime = sniff(buf);
+      if (!mime) return reply(415, "不支援的格式，請用 JPEG");
       exam.addPhoto(p.slice(7), mime, buf); return reply(204);
     }
+    if (req.method === "POST" && p.startsWith("/photo/")) { exam.reread(p.slice(7)); return reply(204); }
     if (req.method === "DELETE" && p.startsWith("/photo/")) { exam.removePhoto(p.slice(7)); return reply(204); }
     if (req.method === "POST" && p === "/do") {
       const c = JSON.parse(await body(req, 1e5));
@@ -137,7 +149,9 @@ const stop = () => { exam?.close(); killAll(); process.exit(0); };
 process.on("SIGINT", stop); process.on("SIGTERM", stop);
 server.on("error", e => { console.error(e.code === "EADDRINUSE" ? `連接埠 ${PORT} 已被使用（可能已經開著）` : e.message); process.exit(1); });
 server.listen(PORT, () => {
-  openExam(config.exam || stamp());                                    // only once the port is ours
+  // Only once the port is ours. A restart during the exam carries on; after two idle hours it is another exam (the old one stays on disk).
+  let used = 0; try { used = fs.statSync(path.join(DATA, config.exam, "state.json")).mtimeMs; } catch {}
+  openExam(Date.now() - used < 2 * 36e5 ? config.exam : stamp());
   const local = `http://localhost:${PORT}/?k=${config.key}`;
   console.log(`電腦：${local}\n${hosts().map(h => `手機（${h.via === "wifi" ? "熱點或 Wi-Fi" : "Tailscale"}）：${link(h)}`).join("\n")}\n連線碼：${config.code}`);
   if (process.platform === "darwin" && !env.DESK_NO_OPEN) {

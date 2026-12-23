@@ -1,7 +1,7 @@
 "use strict";
 const { test, after } = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), http = require("node:http"), path = require("node:path"), { spawn } = require("node:child_process");
-const { makeBatches, range } = require("./exam"), { tooOld } = require("./claude");
+const { Exam, makeBatches, range } = require("./exam"), { tooOld } = require("./claude");
 
 test("batches keep a question group together", () => {
   const g = q => q >= 4 && q <= 9 ? 4 : q;
@@ -27,6 +27,18 @@ async function until(ok) {
   assert.fail("timed out");
 }
 const settled = s => s.rows.length && !s.jobs.length && s.rows.every(r => r.st === "done");
+
+test("a restart brings back the student-ID parameters and answers with them", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exam-test-"));
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ photos: [{ id: "x", st: "ok", type: "question", page: "1", qs: [{ q: 1, g: 1 }, { q: 2, g: 2 }] }], rows: { 2: { ans: "old", conf: "高", st: "done" } }, started: 1, params: null, paramRule: "N = sid" }));
+  const e = new Exam({ dir, config: { sid: "B1", name: "" }, opts: { workers: 0 }, onChange() {} });   // no workers: jobs stay queued
+  e.resume();
+  assert.deepEqual(e.jobs.map(j => j.title), ["學號參數"]);
+  e.dispatch();
+  assert.equal(e.jobs.length, 1);                                    // nothing is answered before the parameters are there
+  assert.deepEqual([...e.dirtyQs].sort(), [1, 2]);
+  e.close(); fs.rmSync(dir, { recursive: true, force: true });
+});
 
 test("a claude without the sandbox settings is refused", () => {
   assert.deepEqual(["2.1.353", "1.9.999", undefined, "2.1.354", "2.2.0", "3.0.0"].map(tooOld), [true, true, true, false, false, false]);

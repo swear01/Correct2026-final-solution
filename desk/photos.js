@@ -12,7 +12,7 @@ async function shrink(file) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image(); img.src = url; await img.decode();
-    const w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, 2400 / Math.max(w, h));
+    const w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, 2000 / Math.max(w, h));
     const c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
     const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, 0, 0, c.width, c.height);
     return await new Promise(r => c.toBlob(r, "image/jpeg", 0.85)) || file;
@@ -61,7 +61,7 @@ function photos() {
   $("#pics").innerHTML = list.map((p, i) => `<button class="pic ${p.st === "up" || p.st === "run" ? "busy" : ""} ${p.st === "err" || p.retake ? "bad" : ""}" data-id="${p.id}">` +
     (p.src ? `<img class="im" src="${p.src}" alt="第 ${i + 1} 張" loading="lazy">` : `<div class="im">PDF</div>`) +
     `<b>${p.st === "up" ? "上傳中" : p.st === "run" ? "讀取中" : p.st === "err" ? esc(p.msg || "讀取失敗") : TYPE[p.type] + (p.page ? " " + esc(p.page) : "")}</b>${esc(p.retake || p.qs || "")}</button>`).join("");
-  $$("#pics .pic").forEach((b, i) => b.onclick = () => { const p = list[i]; if (p.up) { if (p.st === "err") { URL.revokeObjectURL(p.src); ups.delete(p.id); changed(); } return; } $("#view img").src = p.src || "icon.svg"; $("#view").hidden = false; $("#del").onclick = () => { if (confirm("刪除這張照片？")) { fetch("photo/" + p.id, { method: "DELETE" }); $("#view").hidden = true; } }; });
+  $$("#pics .pic").forEach((b, i) => b.onclick = () => { const p = list[i]; if (p.up) { if (p.st === "err") { URL.revokeObjectURL(p.src); ups.delete(p.id); changed(); } return; } $("#view img").src = p.src || "icon.svg"; $("#view").hidden = false; $("#again").hidden = p.st !== "err"; $("#again").onclick = () => { fetch("photo/" + p.id, { method: "POST" }); $("#view").hidden = true; }; $("#del").onclick = () => { if (confirm("刪除這張照片？")) { fetch("photo/" + p.id, { method: "DELETE" }); $("#view").hidden = true; } }; });
 }
 $("#close").onclick = () => { $("#view").hidden = true; };
 function changed() { if (S) { photos(); draw(); } }                     // new state from the server, or an upload moved on

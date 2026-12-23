@@ -43,6 +43,7 @@ class Exam {
   // Work interrupted by a restart picks up again
   resume() {
     for (const p of this.photos) if (p.st !== "ok") this.index(p);
+    if (this.paramRule && !this.params) this.solveParams();
     if (this.started) { for (const p of this.photos) for (const { q } of p.qs) if (!this.rows[q]) this.dirtyQs.add(q); for (const [q, r] of Object.entries(this.rows)) if (r.st === "err") this.dirtyQs.add(+q); this.pump(); }
   }
   changed() {
@@ -77,8 +78,9 @@ class Exam {
         for (let n = 1; ; n++) {
           try { return await run(j); }
           catch (e) {
-            if (j.ctrl.signal.aborted || n >= 3 || /limit|login|authenticat|找不到|請更新/i.test(e.message)) throw e;
-            await new Promise(r => setTimeout(r, n * 1500));
+            const busy = /rate.?limit|temporar|overload/i.test(e.message);       // too many at once, not a used-up plan
+            if (j.ctrl.signal.aborted || n >= (busy ? 5 : 3) || (!busy && /limit|login|authenticat|找不到|請更新/i.test(e.message))) throw e;
+            await new Promise(r => setTimeout(r, n * (busy ? 3000 : 1500)));
           }
         }
       })().then(res, rej).finally(() => { console.log(`${j.title}：${((Date.now() - j.t0) / 1000).toFixed(1)} 秒`); this.running--; this.jobs = this.jobs.filter(x => x !== j); this.next(); this.changed(); });
@@ -114,6 +116,7 @@ class Exam {
     this.photos = this.photos.filter(x => x !== p); fs.rmSync(this.file(p), { force: true }); this.b64?.delete(id);
     this.changed(); this.pump();
   }
+  reread(id) { const p = this.photos.find(x => x.id === id && x.st === "err"); if (p) this.index(p); }
   async index(p) {
     p.st = "run"; this.changed();
     try {
@@ -126,6 +129,8 @@ class Exam {
       if (!this.photos.includes(p)) return;
       if (f.params && !this.paramRule.includes(f.params)) { this.paramRule += (this.paramRule ? "\n" : "") + f.params; this.solveParams(); }
       for (const { q } of p.qs) this.dirtyQs.add(q);
+      // a late page may be the figure or definition an answer was missing, even with no question number on it
+      if (this.started) for (const [q, r] of Object.entries(this.rows)) if (!r.param && (r.conf === "低" || /看不清/.test(r.ans))) this.dirtyQs.add(+q);
     } catch (e) { p.st = "err"; p.err = e.message; }
     this.changed(); this.pump();
   }
@@ -137,6 +142,7 @@ class Exam {
       for (const [q, r] of Object.entries(this.rows)) if (r.param) delete this.rows[q];
       return this.changed();
     }
+    if (this.started) this.markAll();                                   // answers so far did not have these parameters
     const run = this.paramRun = {};
     this.params = null; this.paramErr = ""; this.changed();
     try {
@@ -163,7 +169,7 @@ class Exam {
   // ---------- answering ----------
   markAll() { for (const p of this.photos) for (const { q } of p.qs) this.dirtyQs.add(q); }
   start() { if (!this.started) { this.started = Date.now(); this.markAll(); } this.pump(); this.changed(); }
-  redo(qs) { if (!this.started) this.started = Date.now(); qs.forEach(q => this.dirtyQs.add(q)); this.pump(); }
+  redo(qs) { if (!this.started) this.started = Date.now(); qs.forEach(q => this.dirtyQs.add(q)); if (this.paramErr) this.solveParams(); this.pump(); }
   // Photos arriving close together are answered together.
   pump() { clearTimeout(this.pumpT); if (!this.closed) this.pumpT = setTimeout(() => this.dispatch(), 300); }
   dispatch() {
@@ -244,12 +250,12 @@ class Exam {
     if (!reading && lone.length) warn.push(`沒拍到題目：${range(lone)}`);
     const photoWarn = [...warn];                                         // the phone shows only these
     if (this.paramRule && !this.config.sid) warn.push("這份考卷要用學號算參數，請填學號");
-    if (this.paramErr) warn.push(`學號參數：${this.paramErr}`);
+    if (this.paramErr) warn.push(`學號參數沒算出來，按任一題的 ↻ 重試：${this.paramErr}`);
     if (Object.values(this.rows).some(r => r.st === "err")) warn.push(`有題目沒算完${this.lastErr ? `：${this.lastErr}` : ""}`);
     return {
       photoWarn,
       now: Date.now(), config: this.config, started: this.started, warn, asks: this.asks,
-      photos: this.photos.map(({ id, mime, st, type, page, retake, qs }) => ({ id, pdf: mime === "application/pdf", st, type, page, retake, qs: range(new Set(qs.map(x => x.q))) })),
+      photos: this.photos.map(({ id, mime, st, type, page, retake, qs, err }) => ({ id, msg: st === "err" ? err : "", pdf: mime === "application/pdf", st, type, page, retake, qs: range(new Set(qs.map(x => x.q))) })),
       rows: Object.entries(this.rows).map(([q, r]) => ({ q: +q, ...r })).sort((a, b) => a.q - b.q),
       jobs: this.jobs.map(j => ({ title: j.title, t0: j.t0 })),
     };
