@@ -40,6 +40,32 @@ test("a restart brings back the student-ID parameters and answers with them", ()
   e.close(); fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("a worker is shown the photos its questions are on and can open the rest; a retake replaces the blurry photo", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exam-test-")), file = path.join(dir, "log"), old = { ...process.env };
+  fs.writeFileSync(file, "");
+  Object.assign(process.env, { DESK_CLAUDE: path.join(__dirname, "fake-claude.js"), FAKE_LOG: file });
+  const e = new Exam({ dir, config: { sid: "", name: "" }, opts: { workers: 1, batch: 1, check: false }, onChange() {} });
+  const add = (id, j) => e.addPhoto(id, "image/jpeg", Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(JSON.stringify(j))]));
+  const until = async ok => { while (!ok()) await new Promise(r => setTimeout(r, 20)); };
+  add("rules", { type: "question", page: "1", questions: [{ q: 1, g: 1 }] });
+  add("blurry", { type: "question", page: "2", questions: [{ q: 2, g: 2 }], retake: "glare" });
+  add("group", { type: "question", page: "3", questions: [{ q: 3, g: 2 }] });
+  add("sheet", { type: "sheet", page: "4", questions: [{ q: 3, g: 3 }] });
+  await until(() => e.photos.every(p => p.st === "ok"));
+  assert.match(e.view().warn.join(), /重拍/);
+  add("sharp", { type: "question", page: "2", questions: [{ q: 2, g: 2 }] });
+  await until(() => e.photos.every(p => p.st === "ok"));
+  assert.deepEqual(e.photos.map(p => p.id), ["rules", "group", "sheet", "sharp"]);
+  assert.deepEqual(e.view().warn, []);
+  e.redo([3]);
+  await until(() => e.rows[1]?.st === "done" && e.rows[3]?.st === "done");
+  const c = fs.readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l)).find(c => /請回答第 2–3 題/.test(c.ask));
+  assert.equal(c.imgs, 3);                                           // its group's pages and its place on the answer sheet
+  assert.deepEqual(c.files, ["1.jpg"]);
+  assert.match(c.ask, /1\.jpg：題目卷 第 1 頁，第 1 題/);
+  e.close(); process.env = old; fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("a claude without the sandbox settings is refused", () => {
   assert.deepEqual(["2.1.353", "1.9.999", undefined, "2.1.354", "2.2.0", "3.0.0"].map(tooOld), [true, true, true, false, false, false]);
 });
@@ -85,21 +111,21 @@ test("one exam, start to finish", async () => {
   await act({ a: "start" });
   s = await until(s => settled(s) && s.rows.length === 4);
   const solve = calls().filter(c => !c.index && /請回答/.test(c.ask));
-  assert.ok(solve.length && solve.every(c => c.imgs === 2 && c.ask.includes("N = 000000007") && c.ask.includes("姓名：王小明")));    // every worker sees every photo
+  assert.ok(solve.length && solve.every(c => (c.imgs === 2 || /第 5 題/.test(c.ask)) && c.ask.includes("N = 000000007") && c.ask.includes("姓名：王小明")));    // question paper and answer sheet together
   assert.ok(calls().every(c => !c.key && c.sandbox.enabled && c.sandbox.failIfUnavailable && !c.sandbox.allowUnsandboxedCommands && !c.sandbox.network.allowedDomains.length));
   assert.equal(s.rows.find(r => r.q === 1).ans, "N = 000000007");
   assert.equal(s.rows.find(r => r.q === 3).cmp, "不同");
   const r5 = s.rows.find(r => r.q === 5);
   assert.deepEqual([r5.ans, r5.conf, r5.checked], ["A5x", "中", true]);         // unsure → second look
 
-  // the missing page arrives late: only its questions are answered again, now with three photos
+  // the missing page arrives late: only its questions are answered again, now with both of their pages
   await act({ a: "copied", q: 2, ok: true });
   const before = calls().length;
   await photo("photo-3", { type: "question", page: "2", questions: [{ q: 5, g: 5 }, { q: 6, g: 6 }] });
   s = await until(s => settled(s) && s.rows.length === 5);
   assert.deepEqual(s.warn, []);
   assert.match(calls().slice(before).find(c => !c.index).ask, /請回答第 5–6 題/);
-  assert.equal(calls().slice(before).find(c => !c.index).imgs, 3);
+  assert.equal(calls().slice(before).find(c => !c.index).imgs, 2);
   assert.equal(s.rows.find(r => r.q === 2).ok, true);
 
   await act({ a: "ask", text: "why?" });

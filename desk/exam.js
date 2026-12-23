@@ -1,7 +1,8 @@
 "use strict";
 // The whole exam is one shared state. Each photo is indexed on arrival (which questions, which
-// kind of page); then many Claude workers answer a few questions each, and every worker sees
-// every photo, so a question can span the question paper and the answer sheet.
+// kind of page); then many Claude workers answer a few questions each. A worker is shown every
+// photo its questions are on, so a question can span the question paper and the answer sheet;
+// the other photos are files in its folder, which it opens itself when it needs them.
 const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm"), os = require("node:os");
 const { runClaude } = require("./claude");
 const PROMPT = require("./prompts");
@@ -28,6 +29,8 @@ const range = qs => {
   for (const q of [...qs].sort((a, b) => a - b)) { const l = out.at(-1); if (l && l[1] === q - 1) l[1] = q; else out.push([q, q]); }
   return out.map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join("、");
 };
+
+const KIND = { question: "題目卷", sheet: "答案卷", both: "題目卷兼答案卷" };
 
 class Exam {
   constructor({ dir, config, opts, onChange }) {
@@ -94,15 +97,31 @@ class Exam {
     const data = this.b64.get(p.id);
     return { type: p.mime === "application/pdf" ? "document" : "image", source: { type: "base64", media_type: p.mime, data } };
   }
-  // Same bytes first in every request, so workers after the first hit the prompt cache.
-  allPhotos() {
-    const label = { question: "題目卷", sheet: "答案卷", both: "題目卷兼答案卷" };
-    const out = this.photos.flatMap((p, i) => [{ type: "text", text: `照片 ${i + 1}：${label[p.type] || "未分類"}${p.page ? ` 第 ${p.page} 頁` : ""}` }, this.block(p)]);
+  // The photos these questions need. Sending all of them to every worker is slow on a phone hotspot.
+  pick(qs) {
+    const want = new Set(qs), groups = new Set();
+    for (const p of this.photos) for (const x of p.qs) if (want.has(x.q)) groups.add(x.g);
+    return this.photos.filter(p => p.qs.some(x => want.has(x.q) || groups.has(x.g) || groups.has(x.q)));
+  }
+  // The rest of the exam goes into the worker's folder, with a list of what is where.
+  rest(photos, dir) {
+    const list = this.photos.flatMap((p, i) => {
+      if (photos.includes(p)) return [];
+      const name = `${i + 1}.${p.mime.split("/")[1].replace("jpeg", "jpg")}`;
+      fs.copyFileSync(this.file(p), path.join(dir, name), fs.constants.COPYFILE_FICLONE);
+      return `${name}：${KIND[p.type] || "未分類"}${p.page ? ` 第 ${p.page} 頁` : ""}，${p.qs.length ? `第 ${range(new Set(p.qs.map(x => x.q)))} 題` : "沒有題號"}`;
+    });
+    return list.length ? `其他照片（在 ${dir}）：\n${list.join("\n")}\n\n` : "";
+  }
+  // Same bytes first, so workers with the same pages hit the prompt cache.
+  images(photos = this.photos) {
+    const out = photos.flatMap(p => [{ type: "text", text: `照片 ${this.photos.indexOf(p) + 1}：${KIND[p.type] || "未分類"}${p.page ? ` 第 ${p.page} 頁` : ""}` }, this.block(p)]);
     if (out.length) out.at(-1).cache_control = { type: "ephemeral" };
     return out;
   }
   // Each worker gets its own scratch folder: they all like to write a.py
-  claude(j, o) { return runClaude({ model: this.opts.model, effort: this.opts.effort, cwd: fs.mkdtempSync(path.join(this.cwd, "w")), signal: j.ctrl.signal, ...o }); }
+  folder() { return fs.mkdtempSync(path.join(this.cwd, "w")); }
+  claude(j, o) { return runClaude({ model: this.opts.model, effort: this.opts.effort, cwd: this.folder(), signal: j.ctrl.signal, ...o }); }
 
   // ---------- photos ----------
   addPhoto(id, mime, buf) {
@@ -127,6 +146,8 @@ class Exam {
       p.qs = (Array.isArray(f.questions) ? f.questions : []).map(x => ({ q: +x.q, g: +x.g || +x.q })).filter(x => Number.isInteger(x.q) && x.q > 0 && x.q < 1000);
       p.st = "ok";
       if (!this.photos.includes(p)) return;
+      // a page taken again replaces the unreadable one
+      if (!p.retake) for (const o of this.photos.filter(o => o !== p && o.retake && o.type === p.type && o.page === p.page && o.qs.length && o.qs.every(x => p.qs.some(y => y.q === x.q)))) this.removePhoto(o.id);
       if (f.params && !this.paramRule.includes(f.params)) { this.paramRule += (this.paramRule ? "\n" : "") + f.params; this.solveParams(); }
       for (const { q } of p.qs) this.dirtyQs.add(q);
       // a late page may be the figure or definition an answer was missing, even with no question number on it
@@ -147,7 +168,7 @@ class Exam {
     this.params = null; this.paramErr = ""; this.changed();
     try {
       const r = await this.job("學號參數", j => this.claude(j, { system: PROMPT.PARAMS, effort: "low", bash: true,
-        content: [...this.allPhotos(), { type: "text", text: `學號：${this.config.sid}\n規則：\n${this.paramRule}` }] }), true);
+        content: [...this.images(), { type: "text", text: `學號：${this.config.sid}\n規則：\n${this.paramRule}` }] }), true);
       if (this.paramRun !== run) return;
       this.params = [...ER.parseAnswers(r.text)].map(([q, a]) => ({ q, ans: a.ans, conf: a.conf }));
       if (!this.params.length) throw new Error("算不出學號參數");
@@ -207,8 +228,9 @@ class Exam {
       const r = await this.job(`${check ? "複查" : "作答"} ${range(qs)}`, j => {
         for (const q of qs) if (own(q) && this.rows[q].st === "wait") this.rows[q].st = "run";
         this.changed();
-        return this.claude(j, { system: PROMPT.SOLVE, bash: true, effort: check ? this.opts.checkEffort : this.opts.effort,
-          content: [...this.allPhotos(), { type: "text", text: `${params}請回答第 ${range(qs)} 題。${known}` }], onText: t => { if (Date.now() - shown < 200) return; shown = Date.now(); take(t, false); this.changed(); } });
+        const photos = this.pick(qs), cwd = this.folder();
+        return this.claude(j, { cwd, system: PROMPT.SOLVE, bash: true, effort: check ? this.opts.checkEffort : this.opts.effort,
+          content: [...this.images(photos), { type: "text", text: `${this.rest(photos, cwd)}${params}請回答第 ${range(qs)} 題。${known}` }], onText: t => { if (Date.now() - shown < 200) return; shown = Date.now(); take(t, false); this.changed(); } });
       });
       take(r.text, true);
     } catch (e) { this.lastErr = e.message; }
@@ -229,7 +251,7 @@ class Exam {
     try {
       const board = Object.entries(this.rows).filter(([, r]) => r.ans).map(([q, r]) => `第 ${q} 題：${r.ans}`).join("\n");
       const r = await this.job("追問", j => this.claude(j, { system: PROMPT.SOLVE + "\n這次是學生的追問：直接簡短回答問題，不用上面的輸出格式。", bash: true,
-        content: [...this.allPhotos(), { type: "text", text: `目前的答案：\n${board}\n\n追問：${text}` }], onText: t => { a.ans = t; this.changed(); } }), true);
+        content: [...this.images(), { type: "text", text: `目前的答案：\n${board}\n\n追問：${text}` }], onText: t => { a.ans = t; this.changed(); } }), true);
       a.ans = r.text; a.st = "done";
     } catch (e) { a.st = "err"; a.ans = e.message; }
     this.changed();
