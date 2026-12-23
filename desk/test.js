@@ -1,7 +1,7 @@
 "use strict";
 const { test, after } = require("node:test"), assert = require("node:assert/strict");
-const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), path = require("node:path"), { spawn } = require("node:child_process");
-const { makeBatches, range } = require("./exam"), { tooOld } = require("./claude");
+const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), http = require("node:http"), path = require("node:path"), { spawn } = require("node:child_process");
+const { Exam, makeBatches, range } = require("./exam"), { tooOld } = require("./claude");
 
 test("batches keep a question group together", () => {
   const g = q => q >= 4 && q <= 9 ? 4 : q;
@@ -28,6 +28,46 @@ async function until(ok) {
 }
 const settled = s => s.rows.length && !s.jobs.length && s.rows.every(r => r.st === "done");
 
+test("a restart brings back the student-ID parameters and answers with them", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exam-test-")), file = path.join(dir, "log"), old = { ...process.env };
+  fs.writeFileSync(file, ""); fs.writeFileSync(path.join(dir, "x"), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from("{}")]));
+  Object.assign(process.env, { DESK_CLAUDE: path.join(__dirname, "fake-claude.js"), FAKE_LOG: file });
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ photos: [{ id: "x", mime: "image/jpeg", st: "ok", type: "question", page: "1", qs: [{ q: 2, g: 2 }, { q: 3, g: 3 }] }], rows: { 2: { ans: "old", conf: "高", st: "done" } }, started: 1, params: null, paramRule: "N = sid" }));
+  const e = new Exam({ dir, config: { sid: "B1", name: "" }, opts: { workers: 2, batch: 5, check: false }, onChange() {} });
+  e.resume();
+  for (let i = 0; i < 200 && !(e.rows[2].ans === "A2" && e.rows[3]?.ans === "A3"); i++) await new Promise(r => setTimeout(r, 50));
+  const asks = fs.readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l).ask);
+  assert.equal(asks.length, 2);                                      // the parameters first, then every question once
+  assert.match(asks[1], /N = 000000007[\s\S]*請回答第 2–3 題/);
+  e.close(); process.env = old; fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a worker is shown the photos its questions are on and can open the rest; a retake replaces the blurry photo", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exam-test-")), file = path.join(dir, "log"), old = { ...process.env };
+  fs.writeFileSync(file, "");
+  Object.assign(process.env, { DESK_CLAUDE: path.join(__dirname, "fake-claude.js"), FAKE_LOG: file });
+  const e = new Exam({ dir, config: { sid: "", name: "" }, opts: { workers: 1, batch: 1, check: false }, onChange() {} });
+  const add = (id, j) => e.addPhoto(id, "image/jpeg", Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(JSON.stringify(j))]));
+  const until = async ok => { while (!ok()) await new Promise(r => setTimeout(r, 20)); };
+  add("rules", { type: "question", page: "1", questions: [{ q: 1, g: 1 }] });
+  add("blurry", { type: "question", page: "2", questions: [{ q: 2, g: 2 }], retake: "glare" });
+  add("group", { type: "question", page: "3", questions: [{ q: 3, g: 2 }] });
+  add("sheet", { type: "sheet", page: "4", questions: [{ q: 3, g: 3 }] });
+  await until(() => e.photos.every(p => p.st === "ok"));
+  assert.match(e.view().warn.join(), /重拍/);
+  add("sharp", { type: "question", page: "2", questions: [{ q: 2, g: 2 }] });
+  await until(() => e.photos.every(p => p.st === "ok"));
+  assert.deepEqual(e.photos.map(p => p.id), ["rules", "group", "sheet", "sharp"]);
+  assert.deepEqual(e.view().warn, []);
+  e.redo([3]);
+  await until(() => e.rows[1]?.st === "done" && e.rows[3]?.st === "done");
+  const c = fs.readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l)).find(c => /請回答第 2–3 題/.test(c.ask));
+  assert.equal(c.imgs, 3);                                           // its group's pages and its place on the answer sheet
+  assert.deepEqual(c.files, ["1.jpg"]);
+  assert.match(c.ask, /1\.jpg：題目卷 第 1 頁，第 1 題/);
+  e.close(); process.env = old; fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("a claude without the sandbox settings is refused", () => {
   assert.deepEqual(["2.1.353", "1.9.999", undefined, "2.1.354", "2.2.0", "3.0.0"].map(tooOld), [true, true, true, false, false, false]);
 });
@@ -47,6 +87,22 @@ test("one exam, start to finish", async () => {
   assert.equal((await req("/")).status, 200);
   assert.equal((await req("/photo/notimage1", { method: "PUT", body: "hello" })).status, 415);
 
+  // Another device is a camera: it can send photos, but gets no answers and no controls.
+  const ip = Object.values(os.networkInterfaces()).flat().find(a => a.family === "IPv4" && !a.internal)?.address;
+  if (ip) {
+    const asPhone = (method, p, body) => new Promise((ok, no) => http.request({ host: "127.0.0.1", localAddress: ip, port: PORT, path: p, method, headers: { cookie } }, r => {
+      let s = ""; r.on("data", d => { s += d; if (p === "/events") { ok([r.statusCode, s]); r.destroy(); } }); r.on("end", () => ok([r.statusCode, s])); r.on("error", no);
+    }).on("error", no).end(body));
+    assert.match((await asPhone("GET", "/"))[1], /phone\.js/);
+    assert.deepEqual(Object.keys(JSON.parse((await asPhone("GET", "/events"))[1].slice(6))), ["photos", "warn"]);
+    assert.equal((await asPhone("POST", "/do", '{"a":"start"}'))[0], 403);
+    for (const p of ["/connect", "/desk.js"]) assert.equal((await asPhone("GET", p))[0], 403);
+    assert.equal((await asPhone("PUT", "/photo/from-phone", Buffer.from([0xff, 0xd8, 0xff, 0x7b, 0x7d])))[0], 204);
+    await until(s => s.photos[0]?.id === "from-phone" && s.photos[0].st !== "run");
+    assert.equal((await asPhone("DELETE", "/photo/from-phone"))[0], 204);
+  }
+  assert.match(await (await req("/")).text(), /desk\.js/);
+
   await act({ a: "me", sid: "B1", name: "王小明" });
   // question 3 is described on the question paper and its grid is on the answer sheet
   await photo("photo-1", { type: "question", page: "1", questions: [{ q: 1, g: 1 }, { q: 2, g: 2 }, { q: 3, g: 3 }], params: "N = sid" });
@@ -57,21 +113,21 @@ test("one exam, start to finish", async () => {
   await act({ a: "start" });
   s = await until(s => settled(s) && s.rows.length === 4);
   const solve = calls().filter(c => !c.index && /請回答/.test(c.ask));
-  assert.ok(solve.length && solve.every(c => c.imgs === 2 && c.ask.includes("N = 000000007") && c.ask.includes("姓名：王小明")));    // every worker sees every photo
+  assert.ok(solve.length && solve.every(c => (c.imgs === 2 || /第 5 題/.test(c.ask)) && c.ask.includes("N = 000000007") && c.ask.includes("姓名：王小明")));    // question paper and answer sheet together
   assert.ok(calls().every(c => !c.key && c.sandbox.enabled && c.sandbox.failIfUnavailable && !c.sandbox.allowUnsandboxedCommands && !c.sandbox.network.allowedDomains.length));
   assert.equal(s.rows.find(r => r.q === 1).ans, "N = 000000007");
   assert.equal(s.rows.find(r => r.q === 3).cmp, "不同");
   const r5 = s.rows.find(r => r.q === 5);
   assert.deepEqual([r5.ans, r5.conf, r5.checked], ["A5x", "中", true]);         // unsure → second look
 
-  // the missing page arrives late: only its questions are answered again, now with three photos
+  // the missing page arrives late: only its questions are answered again, now with both of their pages
   await act({ a: "copied", q: 2, ok: true });
   const before = calls().length;
   await photo("photo-3", { type: "question", page: "2", questions: [{ q: 5, g: 5 }, { q: 6, g: 6 }] });
   s = await until(s => settled(s) && s.rows.length === 5);
   assert.deepEqual(s.warn, []);
   assert.match(calls().slice(before).find(c => !c.index).ask, /請回答第 5–6 題/);
-  assert.equal(calls().slice(before).find(c => !c.index).imgs, 3);
+  assert.equal(calls().slice(before).find(c => !c.index).imgs, 2);
   assert.equal(s.rows.find(r => r.q === 2).ok, true);
 
   await act({ a: "ask", text: "why?" });

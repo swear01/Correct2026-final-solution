@@ -6,7 +6,7 @@ const out = j => process.stdout.write(JSON.stringify(j) + "\n");
 const say = t => out({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: t } } });
 const c = JSON.parse(fs.readFileSync(0, "utf8")).message.content, sys = process.argv[process.argv.indexOf("--system-prompt") + 1];
 const imgs = c.filter(x => x.type === "image").map(x => Buffer.from(x.source.data, "base64").subarray(3).toString()), ask = c.at(-1).text;
-fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ imgs: imgs.length, ask, key: !!process.env.ANTHROPIC_API_KEY, index: /索引員/.test(sys), sandbox: JSON.parse(process.argv[process.argv.indexOf("--settings") + 1]).sandbox }) + "\n");
+fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ imgs: imgs.length, files: fs.readdirSync("."), ask, key: !!process.env.ANTHROPIC_API_KEY, index: /索引員/.test(sys), sandbox: JSON.parse(process.argv[process.argv.indexOf("--settings") + 1]).sandbox }) + "\n");
 out({ type: "system", subtype: "init", claude_code_version: "2.1.354" });
 let text;
 if (/索引員/.test(sys)) text = imgs[0];

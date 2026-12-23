@@ -28,7 +28,7 @@ function runClaude({ system, content, model, effort, bash = false, cwd, onText =
     if (signal?.aborted) return reject(new Error("已停止"));
     const args = ["-p", "--model", model, "--effort", effort, "--input-format", "stream-json", "--output-format", "stream-json",
       "--include-partial-messages", "--verbose", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
-      "--permission-mode", "dontAsk", "--settings", SANDBOX, "--tools", bash ? "Bash" : "", "--system-prompt", system];
+      "--permission-mode", "dontAsk", "--settings", SANDBOX, "--tools", bash ? "Bash,Read" : "", "--system-prompt", system];
     const child = spawn(process.env.DESK_CLAUDE || "claude", args, { cwd, env: cleanEnv(), detached: true, stdio: ["pipe", "pipe", "pipe"] });
     live.add(child);
     let buf = "", err = "", text = "", result = null, settled = false, last = Date.now();

@@ -1,0 +1,35 @@
+/* Shared by the answer page (index.html) and the phone page (phone.html) */
+:root { color-scheme:dark; --bg:#0f1113; --fg:#f2efe8; --mut:#9a9fa5; --dim:#5a6067; --line:#262a2f; --acc:#7cc4a4; --mid:#f0be4c; --bad:#ff7f73; --press:#1a1e22; --ink:#101214; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.6 -apple-system,"PingFang TC","Noto Sans TC",system-ui,sans-serif; }
+button, input { font:inherit; color:inherit; border-radius:0; }
+button { background:none; border:0; padding:0; cursor:pointer; touch-action:manipulation; }
+button:focus-visible, input:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+[hidden] { display:none !important; }
+
+#warn { color:var(--bad); font-size:15px; padding-top:12px; }
+#warn:empty { display:none; }
+.solid { background:var(--acc); color:var(--ink); font-weight:600; } .solid:active { background:#65ad8d; }
+
+/* photos */
+#pics { display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:20px 14px; }
+.pic { display:flex; flex-direction:column; text-align:left; font-size:13px; line-height:1.45; color:var(--mut); }
+.pic .im { width:100%; aspect-ratio:3/4; object-fit:cover; object-position:top; background:var(--press); margin-bottom:8px; }
+.pic div.im { display:grid; place-items:center; }
+.pic b { color:var(--fg); font-weight:500; font-size:14px; }
+.pic.busy .im { opacity:.4; animation:pulse 1.2s infinite alternate; }
+.pic.bad b, .pic.bad { color:var(--bad); }
+@keyframes pulse { from { opacity:.3; } to { opacity:.9; } }
+
+/* bottom actions: thumb reach */
+#dock { position:fixed; z-index:6; left:0; right:0; bottom:0; display:flex; background:var(--bg); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+#dock button { flex:1; height:68px; font-size:18px; }
+#dock button + button { border-left:1px solid var(--line); }
+#dock button:not(.solid):active { background:var(--press); }
+
+/* full-screen photo */
+#view { position:fixed; inset:0; z-index:20; background:#000; overflow:auto; padding-bottom:calc(60px + env(safe-area-inset-bottom)); } #view img { width:100%; display:block; }
+#view div { position:fixed; right:0; bottom:0; left:0; display:flex; background:var(--bg); padding-bottom:env(safe-area-inset-bottom); } #view button { flex:1; height:60px; } #del { color:var(--bad); }
+#off { position:fixed; z-index:30; left:0; right:0; top:0; padding:calc(6px + env(safe-area-inset-top)) 16px 6px; background:var(--bad); color:var(--ink); text-align:center; font-size:15px; }
+
+@media (prefers-reduced-motion:reduce) { * { animation:none !important; transition:none !important; } }
