@@ -1,5 +1,5 @@
 "use strict";
-let skew = 0, filter = "all";
+let filter = "all";
 const post = c => fetch("do", { method: "POST", body: JSON.stringify(c) }).then(r => { if (!r.ok) throw 0; }).catch(() => { $("#off").hidden = false; });
 // ᾱ, γ̄: fonts misplace the combining bar, so draw it
 const rich = t => ER.rich(t).replace(/\u1fb1/g, "α\u0304").replace(/(\p{L})[\u0304\u0305]/gu, '<span class="ov">$1</span>');
@@ -80,14 +80,13 @@ function status() {
   if (!S) return;
   const n = S.rows.length, done = S.rows.filter(r => r.st === "done" || r.st === "check").length, copied = S.rows.filter(r => r.ok).length;
   const reading = S.photos.filter(p => p.st === "run").length + [...ups.values()].filter(u => !u.err).length;
-  const t = S.jobs.filter(j => j.t0).map(j => j.t0), secs = t.length ? Math.round((Date.now() + skew - Math.min(...t)) / 1000) : 0;
+  const t = S.jobs.filter(j => j.t0).map(j => j.t0), secs = t.length ? Math.round((Date.now() + S.skew - Math.min(...t)) / 1000) : 0;
   $("#status").textContent = reading ? `讀照片，剩 ${reading} 張` : S.started && done < n ? `${done}/${n} 題　${secs} 秒` : S.jobs.length ? `${S.jobs[0].title}　${secs} 秒` : n ? `已抄 ${copied}/${n}` : S.photos.length ? `${S.photos.length} 張` : "";
   $("#prog").style.width = n && done < n ? `${100 * done / n}%` : "0";
 }
 setInterval(status, 1000);
 
 function draw() {
-  skew = S.now - Date.now();
   if (!$("#me").contains(document.activeElement)) { $("#sid").value = S.config.sid || ""; $("#name").value = S.config.name || ""; }
   linked();
   const none = !S.photos.length && !ups.size; $("#empty").hidden = !none;

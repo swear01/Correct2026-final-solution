@@ -61,7 +61,7 @@ function photos() {
   $("#pics").innerHTML = list.map((p, i) => `<button class="pic ${p.st === "up" || p.st === "run" ? "busy" : ""} ${p.st === "err" || p.retake ? "bad" : ""}" data-id="${p.id}">` +
     (p.src ? `<img class="im" src="${p.src}" alt="第 ${i + 1} 張" loading="lazy">` : `<div class="im">PDF</div>`) +
     `<b>${p.st === "up" ? "上傳中" : p.st === "run" ? "讀取中" : p.st === "err" ? esc(p.msg || "讀取失敗") : TYPE[p.type] + (p.page ? " " + esc(p.page) : "")}</b>${esc(p.retake || p.qs || "")}</button>`).join("");
-  $$("#pics .pic").forEach((b, i) => b.onclick = () => { const p = list[i]; if (p.up) { if (p.st === "err") { ups.delete(p.id); changed(); } return; } $("#view img").src = p.src || "icon.svg"; $("#view").hidden = false; $("#del").onclick = () => { if (confirm("刪除這張照片？")) { fetch("photo/" + p.id, { method: "DELETE" }); $("#view").hidden = true; } }; });
+  $$("#pics .pic").forEach((b, i) => b.onclick = () => { const p = list[i]; if (p.up) { if (p.st === "err") { URL.revokeObjectURL(p.src); ups.delete(p.id); changed(); } return; } $("#view img").src = p.src || "icon.svg"; $("#view").hidden = false; $("#del").onclick = () => { if (confirm("刪除這張照片？")) { fetch("photo/" + p.id, { method: "DELETE" }); $("#view").hidden = true; } }; });
 }
 $("#close").onclick = () => { $("#view").hidden = true; };
 function changed() { if (S) { photos(); draw(); } }                     // new state from the server, or an upload moved on
@@ -73,7 +73,7 @@ let es, heard = 0;
 function listen() {
   es?.close(); es = new EventSource("events"); heard = Date.now();
   const alive = () => { heard = Date.now(); $("#off").hidden = true; };
-  es.onmessage = e => { alive(); S = JSON.parse(e.data); showWarn(); changed(); };
+  es.onmessage = e => { alive(); S = JSON.parse(e.data); S.skew = S.now - Date.now(); showWarn(); changed(); };
   es.addEventListener("ping", alive);
   es.onerror = () => { $("#off").hidden = false; };
 }
