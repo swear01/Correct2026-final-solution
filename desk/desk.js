@@ -4,14 +4,28 @@ let skew = 0, S = null, filter = "all", tab = "photos";
 const post = c => fetch("do", { method: "POST", body: JSON.stringify(c) }).then(r => { if (!r.ok) throw 0; }).catch(() => { $("#off").hidden = false; });
 // ᾱ, γ̄: fonts misplace the combining bar, so draw it
 const rich = t => ER.rich(t).replace(/\u1fb1/g, "α\u0304").replace(/(\p{L})[\u0304\u0305]/gu, '<span class="ov">$1</span>');
-const wide = () => innerWidth >= 900;
+// A table or formula that is too wide first gets the whole row's width, then shrinks on its own;
+// if even that is not enough it scrolls, and its edge fades so nobody copies half of it.
+function fit(box) {
+  for (const rx of box.querySelectorAll(".ans")) {
+    const row = rx.closest(".row"), els = [...rx.querySelectorAll("table.md, math")], over = () => rx.scrollWidth > rx.clientWidth + 1;
+    row.classList.remove("wide"); rx.classList.remove("more"); els.forEach(el => { el.style.zoom = ""; });
+    if (!rx.clientWidth || !over()) continue;
+    row.classList.add("wide");
+    for (const el of els) { const k = (rx.clientWidth - 3) / el.getBoundingClientRect().width; if (k < 1) el.style.zoom = Math.max(0.6, k - 0.005).toFixed(3); }
+    rx.classList.toggle("more", over());
+    rx.onscroll = () => rx.classList.toggle("more", rx.scrollLeft + rx.clientWidth < rx.scrollWidth - 2);
+  }
+}
+let fitT; addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeout(() => fit($("#list")), 150); });
+const wide = () => innerWidth >= 1000;
 
 function show(t) {
   tab = t; scrollTo(0, 0);
   $("#photos").hidden = t !== "photos"; $("#answers").hidden = t !== "answers";
   $$(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   $("#dock").hidden = t !== "photos";
-  if (t === "answers") ER.fit($("#list"));
+  if (t === "answers") fit($("#list"));
 }
 $$(".tab").forEach(b => b.onclick = () => show(b.dataset.tab));
 
@@ -53,7 +67,7 @@ async function send(id, f) {
     await new Promise(r => setTimeout(r, Math.min(5000, 500 * 2 ** n)));
   }
 }
-$("#cam").onclick = () => $("#fcam").click(); $("#album").onclick = () => $("#falbum").click();
+$("#cam").onclick = () => $("#fcam").click(); $("#album").onclick = $("#add").onclick = () => $("#falbum").click();
 for (const s of ["#fcam", "#falbum"]) $(s).onchange = e => { add([...e.target.files]); e.target.value = ""; };
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); add([...e.dataTransfer.files]); });
@@ -79,7 +93,7 @@ function photos() {
 $("#close").onclick = () => { $("#view").hidden = true; };
 
 // ---------- answers: only rows that changed are redrawn, so scrolling and copying are not disturbed ----------
-const drawn = new Map();
+const NAME = { all: "全部", todo: "未抄", doubt: "要檢查" }, drawn = new Map();
 const unclear = r => /看不清/.test(r.ans);
 const level = r => r.st === "err" ? "err" : r.st === "wait" || r.st === "run" ? r.st : r.conf === "低" || unclear(r) ? "low" : r.conf === "中" ? "mid" : "done";
 const doubt = r => ["err", "low", "mid"].includes(level(r)) || r.cmp === "不同";
@@ -94,29 +108,32 @@ function answers() {
     const key = r.ans + "\0" + r.note + "\0" + (r.ans ? "" : r.st);
     if (key !== d.key) {
       d.key = key;
-      d.el.innerHTML = `<button class="q" aria-label="第 ${r.q} 題抄好了">${r.q}</button><div class="b">${r.ans ? `<div class="ans rx">${rich(r.ans)}</div>${/<svg/.test(r.ans) ? "" : ER.edgeFig(r.ans)}` : `<span class="dots">${r.st === "err" ? "沒算完" : "…"}</span>`}${r.note ? `<div class="note">${rich(r.note)}</div>` : ""}</div><button class="redo" aria-label="重算第 ${r.q} 題">↻</button>`;
+      d.el.innerHTML = `<button class="q" aria-label="第 ${r.q} 題抄好了"><span class="n">${r.q}</span></button><div class="b">${r.ans ? `<div class="ans rx">${rich(r.ans)}</div>${/<svg/.test(r.ans) ? "" : ER.edgeFig(r.ans)}` : `<span class="dots">${r.st === "err" ? "沒算完" : "…"}</span>`}${r.note ? `<div class="note">${rich(r.note)}</div>` : ""}</div><button class="redo" aria-label="重算第 ${r.q} 題">↻</button>`;
       d.el.querySelector(".q").onclick = () => post({ a: "copied", q: r.q, ok: !S.rows.find(x => x.q === r.q).ok });
       d.el.querySelector(".redo").onclick = () => post({ a: "redo", qs: [r.q] });
       d.fresh = true;
     }
-    d.el.className = "row " + cls(r); d.el.querySelector(".redo").hidden = ["wait", "run", "check"].includes(r.st) || !!r.param;
+    d.el.className = `row ${cls(r)} ${d.el.classList.contains("wide") ? "wide" : ""}`; d.el.querySelector(".redo").hidden = ["wait", "run", "check"].includes(r.st) || !!r.param;
     if (d.el !== at) list.insertBefore(d.el, at); else at = at.nextElementSibling;
-    if (d.fresh) { d.fresh = false; ER.fit(d.el); }
+    if (d.fresh) { d.fresh = false; fit(d.el); }
   }
   for (const [q, d] of drawn) if (!keep.has(q)) { d.el.remove(); drawn.delete(q); }
-  const map = S.rows.map(r => `<button class="${cls(r)}" data-q="${r.q}">${r.q}</button>`).join("");
+  const map = S.rows.map(r => `<button class="${cls(r)}" data-q="${r.q}"><span class="n">${r.q}</span></button>`).join("");
   if ($("#map").dataset.k !== map) { $("#map").dataset.k = map; $("#map").innerHTML = map; }
+  const count = { all: S.rows.length, todo: S.rows.filter(r => !r.ok).length, doubt: S.rows.filter(doubt).length };
+  $$("[data-f]").forEach(b => { const t = NAME[b.dataset.f] + " " + count[b.dataset.f]; if (b.textContent !== t) b.textContent = t; });
+  $("#nav").hidden = !S.rows.length;
   $("#redoall").hidden = !S.rows.some(r => doubt(r) && !r.param);
   const a = S.asks.map(x => `<div class="ask"><b>${ER.esc(x.q)}</b><div class="rx">${x.ans ? rich(x.ans) : x.st === "err" ? "沒算完" : "…"}</div></div>`).join("");
   if ($("#asks").dataset.k !== a) { $("#asks").dataset.k = a; $("#asks").innerHTML = a; }
 }
-$("#map").onclick = e => { const q = e.target.dataset.q; if (!q) return; if (!drawn.has(+q)) setFilter("all"); $("#q" + q).scrollIntoView({ block: wide() ? "center" : "start" }); };
+$("#map").onclick = e => { const q = e.target.closest("[data-q]")?.dataset.q; if (!q) return; if (!drawn.has(+q)) setFilter("all"); $("#q" + q).scrollIntoView({ block: wide() ? "center" : "start" }); };
 function setFilter(f) { filter = f; $$("[data-f]").forEach(b => b.classList.toggle("on", b.dataset.f === f)); answers(); }
 $$("[data-f]").forEach(b => b.onclick = () => setFilter(b.dataset.f));
 $("#redoall").onclick = () => post({ a: "redo", qs: S.rows.filter(r => doubt(r) && !r.param && !["wait", "run", "check"].includes(r.st)).map(r => r.q) });
 $("#askbar").onsubmit = e => { e.preventDefault(); const t = $("#ask").value.trim(); if (t) { post({ a: "ask", text: t }); $("#ask").value = ""; } };
 
-$("#sid").onchange = e => post({ a: "sid", sid: e.target.value });
+for (const s of ["#sid", "#name"]) $(s).onchange = () => post({ a: "me", sid: $("#sid").value, name: $("#name").value });
 $("#fresh").onclick = () => { if (confirm("換一份新的考卷？目前這份會留在電腦上。")) post({ a: "new" }).then(() => show("photos")); };
 
 function status() {
@@ -131,13 +148,41 @@ setInterval(status, 1000);
 
 function draw() {
   const w = S.warn.map(x => `<div>${ER.esc(x)}</div>`).join(""); if ($("#warn").innerHTML !== w) $("#warn").innerHTML = w;
-  if (document.activeElement !== $("#sid")) $("#sid").value = S.config.sid || "";
+  if (!$("#me").contains(document.activeElement)) { $("#sid").value = S.config.sid || ""; $("#name").value = S.config.name || ""; }
+  linked();
   photos(); answers(); status();
 }
-(function listen() {
-  const es = new EventSource("events");
-  es.onmessage = e => { $("#off").hidden = true; S = JSON.parse(e.data); skew = S.now - Date.now(); draw(); };
-  es.onerror = () => { $("#off").hidden = false; if (es.readyState === 2) setTimeout(listen, 2000); };
-})();
-fetch("connect").then(r => r.json()).then(l => { $("#connect").innerHTML = l.map(x => `${x.qr}<p>${ER.esc(x.url)}</p>`).join("") || "<p>電腦沒有連上手機熱點或 Wi-Fi</p>"; });
+// ---------- connection ----------
+// A phone that slept or changed network can hold a dead connection without an error, so silence counts as one.
+let es, heard = 0;
+function listen() {
+  es?.close(); es = new EventSource("events"); heard = Date.now();
+  const alive = () => { heard = Date.now(); $("#off").hidden = true; };
+  es.onmessage = e => { alive(); S = JSON.parse(e.data); skew = S.now - Date.now(); draw(); };
+  es.addEventListener("ping", alive);
+  es.onerror = () => { $("#off").hidden = false; };
+}
+listen();
+setInterval(() => { if (Date.now() - heard > 20000 || (es.readyState === 2 && Date.now() - heard > 2000)) { $("#off").hidden = false; listen(); } }, 2000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - heard > 9000) listen(); });
+addEventListener("online", listen);
+
+// QR code on the computer; it folds away once a phone is connected
+let net = null, ways = null, way = 0, phones = -1;
+const VIA = { wifi: "熱點或 Wi-Fi", tailscale: "Tailscale" };
+function linked() {
+  if (S.phones !== phones) {
+    if ((S.phones > 0) !== (phones > 0) || phones < 0) $("#connect").hidden = S.phones > 0;
+    phones = S.phones; $("#linked").textContent = phones ? "手機已連上" : "等手機連線"; $("#linked").classList.toggle("on", phones > 0);
+    $("#linked").setAttribute("aria-expanded", !$("#connect").hidden);
+  }
+  if (S.net !== net) { net = S.net; fetch("connect").then(r => r.json()).then(w => { ways = w; way = 0; qr(); }).catch(() => { net = null; }); }
+}
+function qr() {
+  const h = ways.hosts[way];
+  $("#ways").innerHTML = ways.hosts.length > 1 ? ways.hosts.map((x, i) => `<button data-w="${i}" class="${i === way ? "on" : ""}">${VIA[x.via]}</button>`).join("") : "";
+  $("#qr").innerHTML = h ? `${h.qr}<p>${h.via === "tailscale" ? "手機要先開 Tailscale" : "手機和電腦要在同一個網路"}</p><p>不能掃就輸入<b>${ER.esc(h.at)}</b></p><p>連線碼<b>${ER.esc(ways.code)}</b></p>` : "<p>電腦沒有連上手機熱點或 Wi-Fi</p>";
+}
+$("#ways").onclick = e => { if (e.target.dataset.w) { way = +e.target.dataset.w; qr(); } };
+$("#linked").onclick = () => { $("#connect").hidden = !$("#connect").hidden; $("#linked").setAttribute("aria-expanded", !$("#connect").hidden); };
 if (navigator.wakeLock) { const k = () => navigator.wakeLock.request("screen").catch(() => {}); k(); document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && k()); }

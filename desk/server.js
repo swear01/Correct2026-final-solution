@@ -15,13 +15,16 @@ fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
 const cfgFile = path.join(DATA, "config.json");
 let config = {}; try { config = JSON.parse(fs.readFileSync(cfgFile, "utf8")); } catch {}
 config.key ||= crypto.randomBytes(9).toString("base64url");
+config.code ||= String(crypto.randomInt(1e6)).padStart(6, "0");              // typed by hand when the QR code cannot be scanned
 const saveConfig = () => fs.writeFileSync(cfgFile, JSON.stringify(config), { mode: 0o600 });
 
 const clients = new Set();
 let sendT = null, exam;
-const push = () => { sendT ??= setTimeout(() => { sendT = null; const m = `data: ${JSON.stringify(exam.view())}\n\n`; for (const c of clients) c.write(m); }, 150); };
+// `phones`: open pages that are not on this computer; `net` tells the page when to fetch new QR codes
+const state = () => `data: ${JSON.stringify({ ...exam.view(), phones: [...clients].filter(c => c.phone).length, net: hosts().map(h => h.ip).join() })}\n\n`;
+const push = () => { sendT ??= setTimeout(() => { sendT = null; const m = state(); for (const c of clients) c.write(m); }, 150); };
 function openExam(name) {
-  exam = new Exam({ dir: path.join(DATA, name), config: { sid: config.sid || "" }, opts, onChange: push });
+  exam = new Exam({ dir: path.join(DATA, name), config: { sid: config.sid || "", name: config.name || "" }, opts, onChange: push });
   config.exam = name; saveConfig(); exam.resume();
 }
 function stamp() { return new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19).replace(/[T:]/g, "-"); }
@@ -30,13 +33,19 @@ const FILES = { "/": ["desk/index.html", "text/html"], "/desk.js": ["desk/desk.j
 const HEAD = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
   "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
 
-// Phone hotspot / Wi-Fi addresses, the most likely one first; VPN and virtual interfaces are left out.
-function urls() {
+// Where a phone can reach this computer: hotspot or Wi-Fi first, then Tailscale, which also works
+// on networks that stop devices from talking to each other. Other VPNs are left out.
+function hosts() {
   const out = [];
-  for (const [name, list] of Object.entries(os.networkInterfaces())) if (/^(en|eth|wl)/.test(name))
-    for (const a of list) if (a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254.")) out.push(`http://${a.address}:${PORT}/?k=${config.key}`);
+  for (const [name, list] of Object.entries(os.networkInterfaces())) for (const a of list) {
+    if (a.family !== "IPv4" || a.internal || a.address.startsWith("169.254.")) continue;
+    const [x, y] = a.address.split(".").map(Number);
+    if (x === 100 && y >= 64 && y < 128 && /^(utun|tailscale)/.test(name)) out.push({ ip: a.address, via: "tailscale" });
+    else if (/^(en|eth|wl)/.test(name)) out.unshift({ ip: a.address, via: "wifi" });
+  }
   return out;
 }
+const link = h => `http://${h.ip}:${PORT}/?k=${config.key}`;
 const qr = text => { const r = spawnSync("qrencode", ["-t", "SVG", "-m", "2", "-o", "-", text], { encoding: "utf8" }); return r.status === 0 ? r.stdout.slice(r.stdout.indexOf("<svg")) : ""; };
 
 function sniff(b) {
@@ -55,22 +64,39 @@ function body(req, max) {
 }
 const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
+const LOGIN = msg => `<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>考卷</title>
+<style>:root{color-scheme:dark}body{margin:0;min-height:80vh;display:grid;place-content:center;gap:20px;background:#0f1113;color:#f2efe8;font:18px/1.6 -apple-system,"PingFang TC","Noto Sans TC",sans-serif}
+form{display:grid;gap:20px;width:260px}input,button{box-sizing:border-box;width:100%;min-width:0;font:inherit;border:0;border-radius:0;height:56px;color:inherit}input{background:none;border-bottom:2px solid #f2efe8;font-size:32px;letter-spacing:.25em;text-align:center;outline:0}button{background:#7cc4a4;color:#0c1512;font-weight:600}p{margin:0;color:#ff8a7e}</style>
+<form method="post" action="/login"><label for="c">電腦上的 6 位數連線碼</label><input id="c" name="c" inputmode="numeric" autocomplete="off" maxlength="6" autofocus>${msg ? `<p>${msg}</p>` : ""}<button>連線</button></form></html>`;
+let wrong = [];                                                       // times of recent wrong codes
+const setCookie = () => ({ "set-cookie": `desk=${config.key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800` });
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x"), p = url.pathname;
   const reply = (code, data = "", type = "text/plain", extra = {}) => { res.writeHead(code, { ...HEAD, "content-type": `${type}; charset=utf-8`, ...extra }); res.end(data); };
   try {
-    if (p === "/" && url.searchParams.has("k") && same(url.searchParams.get("k"), config.key))
-      return reply(302, "", "text/plain", { location: "/", "set-cookie": `desk=${config.key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800` });
+    const login = (code, msg) => reply(code, LOGIN(msg), "text/html", { "content-security-policy": HEAD["content-security-policy"].replace("form-action 'none'", "form-action 'self'") });
+    // The key stays in the address, so "open in browser" from a QR scanner's own viewer still works.
+    const byKey = p === "/" && url.searchParams.has("k") && same(url.searchParams.get("k"), config.key);
+    if (p === "/login" && req.method === "POST") {
+      wrong = wrong.filter(t => t > Date.now() - 6e4);
+      if (wrong.length >= 10) return login(429, "錯太多次，一分鐘後再試");
+      const c = new URLSearchParams(String(await body(req, 200))).get("c") || "";
+      if (!same(c.trim(), config.code)) { wrong.push(Date.now()); return login(403, "連線碼不對"); }
+      return reply(303, "", "text/plain", { location: "/", ...setCookie() });
+    }
     const cookie = (req.headers.cookie || "").match(/(?:^|;\s*)desk=([^;]+)/);
-    if (!cookie || !same(cookie[1], config.key)) return reply(403, "請掃電腦上的 QR code 開啟");
+    if (!byKey && !(cookie && same(cookie[1], config.key))) return p === "/" || p === "/login" ? login(403, "") : reply(403, "請重新連線");
 
     if (req.method === "GET") {
-      if (FILES[p]) return reply(200, fs.readFileSync(path.join(__dirname, "..", FILES[p][0])), FILES[p][1]);
+      if (FILES[p]) return reply(200, fs.readFileSync(path.join(__dirname, "..", FILES[p][0])), FILES[p][1], byKey ? setCookie() : {});
       if (p === "/events") {
         res.writeHead(200, { ...HEAD, "content-type": "text/event-stream" });
-        res.write(`data: ${JSON.stringify(exam.view())}\n\n`); clients.add(res); return req.on("close", () => clients.delete(res));
+        res.phone = req.socket.remoteAddress !== req.socket.localAddress;
+        clients.add(res); res.write(state()); if (res.phone) push();
+        return req.on("close", () => { clients.delete(res); if (res.phone) push(); });
       }
-      if (p === "/connect") return reply(200, JSON.stringify(urls().map(u => ({ url: u, qr: qr(u) }))), "application/json");
+      if (p === "/connect") return reply(200, JSON.stringify({ code: config.code, hosts: hosts().map(h => ({ via: h.via, at: `${h.ip}:${PORT}`, qr: qr(link(h)) })) }), "application/json");
       const ph = p.startsWith("/photo/") && exam.photos.find(x => x.id === p.slice(7));
       if (ph) return reply(200, fs.readFileSync(exam.file(ph)), ph.mime, { "cache-control": "private, max-age=86400, immutable" });
       return reply(404);
@@ -87,7 +113,7 @@ const server = http.createServer(async (req, res) => {
       else if (c.a === "redo") exam.redo((c.qs || []).map(Number).filter(q => exam.rows[q]));
       else if (c.a === "copied") exam.setCopied(+c.q, c.ok);
       else if (c.a === "ask" && String(c.text || "").trim()) exam.ask(String(c.text).slice(0, 4000));
-      else if (c.a === "sid") { config.sid = String(c.sid || "").trim().slice(0, 20); saveConfig(); exam.setConfig({ sid: config.sid }); }
+      else if (c.a === "me") { config.sid = String(c.sid || "").trim().slice(0, 20); config.name = String(c.name || "").trim().slice(0, 40); saveConfig(); exam.setConfig({ sid: config.sid, name: config.name }); }
       else if (c.a === "new") { exam.close(); openExam(stamp()); push(); }                   // the old exam stays on disk
       else return reply(400);
       return reply(204);
@@ -95,7 +121,9 @@ const server = http.createServer(async (req, res) => {
     reply(404);
   } catch (e) { if (!res.headersSent) reply(e.code === 413 ? 413 : 500, e.message); }
 });
-setInterval(() => clients.forEach(c => c.write(":\n\n")), 15000).unref();
+// A page that stops hearing this reconnects by itself (phones drop connections when the screen locks)
+setInterval(() => clients.forEach(c => c.write("event: ping\ndata:\n\n")), 8000).unref();
+let net = ""; setInterval(() => { const n = hosts().map(h => h.ip).join(); if (n !== net) { net = n; push(); } }, 3000).unref();
 
 const stop = () => { exam?.close(); killAll(); process.exit(0); };
 process.on("SIGINT", stop); process.on("SIGTERM", stop);
@@ -103,7 +131,7 @@ server.on("error", e => { console.error(e.code === "EADDRINUSE" ? `連接埠 ${P
 server.listen(PORT, () => {
   openExam(config.exam || stamp());                                    // only once the port is ours
   const local = `http://localhost:${PORT}/?k=${config.key}`;
-  console.log(`電腦：${local}\n${urls().map(u => `手機：${u}`).join("\n")}`);
+  console.log(`電腦：${local}\n${hosts().map(h => `手機（${h.via === "wifi" ? "熱點或 Wi-Fi" : "Tailscale"}）：${link(h)}`).join("\n")}\n連線碼：${config.code}`);
   if (process.platform === "darwin" && !env.DESK_NO_OPEN) {
     spawn("caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" }).on("error", () => {});
     spawn("open", [local], { stdio: "ignore" }).on("error", () => {});

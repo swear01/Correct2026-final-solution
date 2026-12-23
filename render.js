@@ -170,5 +170,5 @@ const ER = (() => {
   // tap a drawing to see it full screen
   if (typeof document !== "undefined") document.addEventListener("click", e => { if (e.target.matches && e.target.matches("img.fig")) e.target.classList.toggle("zoom"); });
 
-  return { esc, plain, rich, parseAnswers, norm, same, BLANK, boardHTML, swap, fit, edgeFig };
+  return { esc, plain, rich, parseAnswers, norm, same, BLANK, boardHTML, swap, edgeFig };
 })();

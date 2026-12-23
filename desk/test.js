@@ -12,7 +12,7 @@ test("batches keep a question group together", () => {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "desk-test-")), log = path.join(tmp, "log"), PORT = 18090 + process.pid % 1000;
 fs.writeFileSync(log, "");
 const srv = spawn(process.execPath, [path.join(__dirname, "server.js")], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ANTHROPIC_API_KEY: "must-not-leak", DESK_DATA: tmp, DESK_PORT: PORT, DESK_NO_OPEN: "1", DESK_CLAUDE: path.join(__dirname, "fake-claude.js"), FAKE_LOG: log } });
-after(() => { srv.kill(); fs.rmSync(tmp, { recursive: true, force: true }); });
+after(async () => { const gone = new Promise(r => srv.once("exit", r)); srv.kill(); await gone; fs.rmSync(tmp, { recursive: true, force: true }); });
 const base = `http://localhost:${PORT}`, calls = () => fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
 let cookie;
 const req = (p, o = {}) => fetch(base + p, { redirect: "manual", ...o, headers: { cookie } });
@@ -33,11 +33,17 @@ test("one exam, start to finish", async () => {
   const key = JSON.parse(fs.readFileSync(path.join(tmp, "config.json"))).key;
   assert.equal((await fetch(base + "/")).status, 403);
   assert.equal((await fetch(base + "/?k=wrong")).status, 403);
-  cookie = (await fetch(`${base}/?k=${key}`, { redirect: "manual" })).headers.get("set-cookie").split(";")[0];
+  const login = c => fetch(base + "/login", { method: "POST", redirect: "manual", body: new URLSearchParams({ c }) });
+  assert.equal((await login("nope")).status, 403);
+  const { code } = JSON.parse(fs.readFileSync(path.join(tmp, "config.json")));
+  const opened = await fetch(`${base}/?k=${key}`), typed = await login(code);
+  assert.equal(opened.status, 200); assert.equal(typed.status, 303);
+  cookie = opened.headers.get("set-cookie").split(";")[0];
+  assert.equal(typed.headers.get("set-cookie").split(";")[0], cookie);
   assert.equal((await req("/")).status, 200);
   assert.equal((await req("/photo/notimage1", { method: "PUT", body: "hello" })).status, 415);
 
-  await act({ a: "sid", sid: "B1" });
+  await act({ a: "me", sid: "B1", name: "王小明" });
   // question 3 is described on the question paper and its grid is on the answer sheet
   await photo("photo-1", { type: "question", page: "1", questions: [{ q: 1, g: 1 }, { q: 2, g: 2 }, { q: 3, g: 3 }], params: "N = sid" });
   await photo("photo-2", { type: "sheet", page: "3", questions: [{ q: 1 }, { q: 2 }, { q: 3 }, { q: 5 }] });
@@ -47,7 +53,7 @@ test("one exam, start to finish", async () => {
   await act({ a: "start" });
   s = await until(s => settled(s) && s.rows.length === 4);
   const solve = calls().filter(c => !c.index && /請回答/.test(c.ask));
-  assert.ok(solve.length && solve.every(c => c.imgs === 2 && c.ask.includes("N = 000000007")));    // every worker sees every photo
+  assert.ok(solve.length && solve.every(c => c.imgs === 2 && c.ask.includes("N = 000000007") && c.ask.includes("姓名：王小明")));    // every worker sees every photo
   assert.ok(calls().every(c => !c.key));
   assert.equal(s.rows.find(r => r.q === 1).ans, "N = 000000007");
   assert.equal(s.rows.find(r => r.q === 3).cmp, "不同");

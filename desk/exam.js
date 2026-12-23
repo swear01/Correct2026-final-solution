@@ -142,8 +142,9 @@ class Exam {
     this.paramRun = null; this.changed(); this.pump();
   }
   setConfig(c) {
-    const old = this.config.sid; Object.assign(this.config, c);
-    if (this.config.sid === old) return this.changed();
+    const old = { ...this.config }; Object.assign(this.config, c);
+    if (this.config.name !== old.name && this.started) this.redo(Object.keys(this.rows).map(Number).filter(q => /自己填|姓名/.test(this.rows[q].ans)));
+    if (this.config.sid === old.sid) return this.changed();
     // every answer may depend on the parameters
     if (this.paramRule) { if (this.started) this.markAll(); this.solveParams(); }
     this.changed();
@@ -170,7 +171,7 @@ class Exam {
     this.owner ??= new Map(); qs.forEach(q => this.owner.set(q, mine));
     const own = q => this.owner.get(q) === mine;
     for (const q of qs) this.rows[q] = { ans: "", conf: "", note: "", cmp: "", ...prev.get(q), st: check ? "check" : "wait" };
-    const sid = this.config.sid ? `學號：${this.config.sid}\n` : "";
+    const sid = (this.config.name ? `姓名：${this.config.name}\n` : "") + (this.config.sid ? `學號：${this.config.sid}\n` : "");
     const params = this.params ? `${sid}學生的個人參數（已算好，直接用）：\n${this.params.map(p => `第 ${p.q} 題：${p.ans}`).join("\n")}\n\n` : sid;
     const known = check ? `\n\n前一次的答案如下。請從頭獨立重算，再和它比較；它可能是錯的：\n${qs.map(q => `第 ${q} 題：${prev.get(q).ans}`).join("\n")}` : "";
     const take = (text, final) => {
