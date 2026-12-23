@@ -1,6 +1,6 @@
 "use strict";
 const { test, after } = require("node:test"), assert = require("node:assert/strict");
-const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { spawn } = require("node:child_process");
+const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), path = require("node:path"), { spawn } = require("node:child_process");
 const { makeBatches, range } = require("./exam"), { tooOld } = require("./claude");
 
 test("batches keep a question group together", () => {
@@ -73,6 +73,16 @@ test("one exam, start to finish", async () => {
   assert.match(calls().slice(before).find(c => !c.index).ask, /請回答第 5–6 題/);
   assert.equal(calls().slice(before).find(c => !c.index).imgs, 3);
   assert.equal(s.rows.find(r => r.q === 2).ok, true);
+
+  await act({ a: "ask", text: "why?" });
+  s = await until(s => s.asks[0]?.st === "done");
+  assert.equal(s.asks[0].ans, "reply");
+  await act({ a: "me", sid: "", name: "王小明" });                    // no ID: its parameters go away
+  s = await until(s => settled(s) && !s.rows.some(r => r.param));
+  assert.match(s.warn.join(), /請填學號/);
+  const raw = net.connect(PORT, "localhost"); raw.end("GET // HTTP/1.1\r\nHost: x\r\n\r\n");
+  await new Promise(r => raw.on("close", r).resume());
+  assert.equal((await req("/")).status, 200);                         // a broken request does not stop the server
 
   for (let i = 0; i < 3; i++) await act({ a: "new" });               // within one second: still separate exams
   s = await until(s => !s.photos.length);

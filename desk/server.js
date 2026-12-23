@@ -73,7 +73,8 @@ let wrong = [];                                                       // times o
 const setCookie = () => ({ "set-cookie": `desk=${config.key}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800` });
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, "http://x"), p = url.pathname;
+  let url; try { url = new URL(req.url, "http://x"); } catch { res.writeHead(400); return res.end(); }
+  const p = url.pathname;
   const reply = (code, data = "", type = "text/plain", extra = {}) => { res.writeHead(code, { ...HEAD, "content-type": `${type}; charset=utf-8`, ...extra }); res.end(data); };
   try {
     const login = (code, msg) => reply(code, LOGIN(msg), "text/html", { "content-security-policy": HEAD["content-security-policy"].replace("form-action 'none'", "form-action 'self'") });

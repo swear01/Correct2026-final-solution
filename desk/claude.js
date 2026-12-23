@@ -8,7 +8,7 @@ const killAll = () => live.forEach(kill);
 
 // The exam runs on the user's own Claude login. An API key in the shell would silently switch
 // `claude -p` to pay-per-token billing, so none of those variables are passed on.
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC|CLAUDE)/.test(k)));
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => k === "CLAUDE_CONFIG_DIR" || !/^(ANTHROPIC|CLAUDE)/.test(k)));
 
 // Photos are untrusted input: Bash runs only inside the sandbox, with no network. The allow rule is
 // needed because nobody can answer a prompt here, and compound commands would otherwise be denied;

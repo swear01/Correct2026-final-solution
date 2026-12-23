@@ -140,7 +140,7 @@ $("#fresh").onclick = () => { if (confirm("換一份新的考卷？目前這份�
 function status() {
   if (!S) return;
   const n = S.rows.length, done = S.rows.filter(r => r.st === "done" || r.st === "check").length, copied = S.rows.filter(r => r.ok).length;
-  const reading = S.photos.filter(p => p.st === "run").length + ups.size;
+  const reading = S.photos.filter(p => p.st === "run").length + [...ups.values()].filter(u => !u.err).length;
   const t = S.jobs.filter(j => j.t0).map(j => j.t0), secs = t.length ? Math.round((Date.now() + skew - Math.min(...t)) / 1000) : 0;
   $("#status").textContent = reading ? `讀照片，剩 ${reading} 張` : S.started && done < n ? `${done}/${n} 題　${secs} 秒` : S.jobs.length ? `${S.jobs[0].title}　${secs} 秒` : n ? `已抄 ${copied}/${n}` : S.photos.length ? `${S.photos.length} 張` : "";
   $("#prog").style.width = n && done < n ? `${100 * done / n}%` : "0";

@@ -11,6 +11,7 @@ out({ type: "system", subtype: "init", claude_code_version: "2.1.354" });
 let text;
 if (/索引員/.test(sys)) text = imgs[0];
 else if (/依考卷規則/.test(sys)) text = "### 1\n答案：N = 000000007\n信心：高";
+else if (/追問：/.test(ask)) text = "reply";
 else {
   const qs = ask.match(/請回答第 (.*?) 題/)[1].split("、").flatMap(r => { const [a, b = a] = r.split("–").map(Number); return Array.from({ length: b - a + 1 }, (_, i) => a + i); });
   text = qs.map(q => `### ${q}\n答案：A${q}${/重算/.test(ask) ? "x" : ""}\n信心：${q === 5 ? "中" : "高"}\n對照：${q === 3 ? "不同" : "沒寫"}`).join("\n");

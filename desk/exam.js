@@ -43,7 +43,7 @@ class Exam {
   // Work interrupted by a restart picks up again
   resume() {
     for (const p of this.photos) if (p.st !== "ok") this.index(p);
-    if (this.started) { for (const [q, r] of Object.entries(this.rows)) if (r.st === "err") this.dirtyQs.add(+q); this.pump(); }
+    if (this.started) { for (const p of this.photos) for (const { q } of p.qs) if (!this.rows[q]) this.dirtyQs.add(q); for (const [q, r] of Object.entries(this.rows)) if (r.st === "err") this.dirtyQs.add(+q); this.pump(); }
   }
   changed() {
     if (this.closed) return;
@@ -118,7 +118,7 @@ class Exam {
     p.st = "run"; this.changed();
     try {
       const f = await this.job("讀照片", j => this.claude(j, { system: PROMPT.INDEX, model: this.opts.indexModel, effort: "low", stallMs: 30000, content: [this.block(p), { type: "text", text: "只輸出 JSON。" }] })
-        .then(r => JSON.parse(r.text.match(/\{[\s\S]*\}/)[0])), true);
+        .then(r => { try { return JSON.parse(r.text.match(/\{[\s\S]*\}/)[0]); } catch { throw new Error("讀不出題號"); } }), true);
       p.type = ["question", "sheet", "both"].includes(f.type) ? f.type : "question";
       p.page = /^\d{1,2}$/.test(f.page) ? String(+f.page) : ""; p.retake = String(f.retake ?? "");
       p.qs = (Array.isArray(f.questions) ? f.questions : []).map(x => ({ q: +x.q, g: +x.g || +x.q })).filter(x => Number.isInteger(x.q) && x.q > 0 && x.q < 1000);
@@ -131,7 +131,12 @@ class Exam {
   }
   // Personal parameters start as soon as the rule is seen, usually before the last photo is taken.
   async solveParams() {
-    if (!this.paramRule || !this.config.sid) return;
+    if (!this.paramRule) return;
+    if (!this.config.sid) {                                             // the ID was cleared: its parameters are gone too
+      this.paramRun = this.params = null; this.paramErr = "";
+      for (const [q, r] of Object.entries(this.rows)) if (r.param) delete this.rows[q];
+      return this.changed();
+    }
     const run = this.paramRun = {};
     this.params = null; this.paramErr = ""; this.changed();
     try {
@@ -164,8 +169,9 @@ class Exam {
   dispatch() {
     if (!this.started || this.photos.some(p => p.st === "run") || this.paramRun) return;
     const paramQs = new Set((this.params || []).map(x => x.q));
+    if (!this.photos.length) return;
     const qs = [...this.dirtyQs].filter(q => !paramQs.has(q)); this.dirtyQs.clear();
-    if (!qs.length || !this.photos.length) return;
+    if (!qs.length) return;
     const g = new Map();
     for (const kind of ["sheet", "both", "question"]) for (const p of this.photos) if (p.type === kind) for (const x of p.qs) g.set(x.q, x.g);
     for (const b of makeBatches(qs, q => g.get(q) ?? q, this.opts.batch)) this.solve(b);

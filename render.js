@@ -103,8 +103,9 @@ const ER = (() => {
 
   // drop a ** pair around the whole answer, or one left over from "**答案：** …"; keep "**證明** …"
   const unbold = s => {
-    const whole = s.length > 4 && s.startsWith("**") && s.endsWith("**") && !s.slice(2, -2).includes("**");
-    return whole || (s.match(/\*\*/g) || []).length % 2 ? s.replace(/^\*\*\s*|\s*\*\*$/g, "") : s;
+    const marks = (s.replace(/```[\s\S]*?```|\$\$[\s\S]*?\$\$|\$[^$\n]*\$/g, "").match(/\*\*/g) || []).length;   // not those in code or LaTeX
+    if (marks === 2 && s.startsWith("**") && s.endsWith("**")) return s.slice(2, -2).trim();
+    return marks % 2 ? s.replace(/^\*\*\s*|\s*\*\*$/, "") : s;
   };
   function parseAnswers(text) {
     const out = new Map();
