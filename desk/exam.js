@@ -4,7 +4,7 @@
 // photo its questions are on, so a question can span the question paper and the answer sheet;
 // the other photos are files in its folder, which it opens itself when it needs them.
 const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm"), os = require("node:os");
-const { runClaude } = require("./claude"), { list } = require("./notes");
+const { runClaude } = require("./claude"), { list } = require("./notes"), { runCodex } = require("./codex");
 const PROMPT = require("./prompts");
 
 const ER = vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../render.js"), "utf8") + ";ER");
@@ -32,6 +32,7 @@ const range = qs => {
 
 // What Claude read off a photo is only numbers and short texts; anything else is dropped.
 const nums = (a, n) => { const v = (Array.isArray(a) ? a : []).slice(0, n).map(Number); return v.length === n && v.every(Number.isFinite) ? v.map(x => Math.min(1000, Math.max(0, x))) : null; };
+const readPaper = text => nums(text.match(/^\s*紙\s+([\d. -]+)/m)?.[1].trim().split(/\s+/), 8);     // its corners
 function readSpots(text, qs) {
   const out = {};
   for (const line of text.split("\n")) {
@@ -168,10 +169,11 @@ class Exam {
   async claude(j, o) {
     const run = { model: this.opts.model, effort: this.opts.effort, signal: j.ctrl.signal, ...o, cwd: o.cwd || this.folder() };
     try { return await runClaude(run); } catch (e) {
-      // Coding theory is sometimes mistaken for code breaking. Claude's advice is to change the model: once, then it stays unanswered.
-      if (!/安全檢查/.test(e.message) || !this.opts.model2) throw e;
-      console.log(`${j.title}：${run.model} ${e.message}，改用 ${this.opts.model2}`);
-      return runClaude({ ...run, model: this.opts.model2 });
+      // Coding theory is sometimes mistaken for code breaking. The same question then goes to the Codex on this computer.
+      if (!/安全檢查/.test(e.message) || !this.opts.codexModel) throw e;
+      console.log(`${j.title}：${e.message}，改用 Codex`);
+      try { return await runCodex({ ...run, model: this.opts.codexModel, effort: this.opts.codexEffort, stallMs: undefined }); }
+      catch (e2) { throw new Error(j.ctrl.signal.aborted ? "已停止" : `${e.message}，Codex 也沒有成功：${e2.message}`); }
     }
   }
 
@@ -201,7 +203,7 @@ class Exam {
       // a page taken again replaces the unreadable one
       if (!p.retake) for (const o of this.photos.filter(o => o !== p && o.retake && o.type === p.type && o.page === p.page && (o.qs.length || o.page) && o.qs.every(x => p.qs.some(y => y.q === x.q)))) this.removePhoto(o.id);
       if (f.params && !this.paramRule.includes(f.params)) { this.paramRule += (this.paramRule ? "\n" : "") + f.params; this.solveParams(); }
-      p.spots = {}; this.locate(p);
+      p.spots = {}; p.paper = null; this.locate(p);
       for (const { q } of p.qs) this.dirtyQs.add(q);
       // a late page may be the figure or definition an answer was missing, even with no question number on it
       if (this.started) for (const [q, r] of Object.entries(this.rows)) if (!r.param && r.st === "done" && (r.conf === "低" || /看不清/.test(r.ans))) this.dirtyQs.add(+q);
@@ -218,7 +220,7 @@ class Exam {
       if (!left.length) break;
       try {
         const r = await this.job("找作答位置", j => this.claude(j, { system: PROMPT.LOCATE, effort: "low", stallMs: 60000, content: [this.block(p), { type: "text", text: `要找的題號：${left.join("、")}` }] }), true);
-        Object.assign(p.spots, readSpots(r.text, left));
+        Object.assign(p.spots, readSpots(r.text, left)); p.paper ??= readPaper(r.text);
       } catch { break; }
       if (this.closed || !this.photos.includes(p)) return;
     }
@@ -227,7 +229,7 @@ class Exam {
   // A question can be on several photos: a sheet made for answers first, then the newest one.
   spot(q) {
     const on = this.photos.filter(p => p.spots?.[q]), p = on.filter(p => p.type === "sheet").at(-1) || on.at(-1);
-    return p && { photo: p.id, ...p.spots[q] };
+    return p && { photo: p.id, paper: p.paper, ...p.spots[q] };
   }
   marked(q, r, at) { const m = this.marks[q]; return m && at && m.photo === at.photo && ER.same(m.ans, r.ans) ? m : null; }
   // Printed figures: Claude says where on the photo each value and line of the answer goes.

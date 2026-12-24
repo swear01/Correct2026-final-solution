@@ -10,10 +10,10 @@ const killAll = () => live.forEach(kill);
 // `claude -p` to pay-per-token billing, so none of those variables are passed on.
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => k === "CLAUDE_CONFIG_DIR" || !/^(ANTHROPIC|CLAUDE)/.test(k)));
 
-// Photos are untrusted input: Bash runs only inside the sandbox, with no network. The allow rule is
+// Photos are untrusted input: Bash runs only inside the sandbox, with no network; looking things up goes through the web tools. The allow rule is
 // needed because nobody can answer a prompt here, and compound commands would otherwise be denied;
 // with allowUnsandboxedCommands off it cannot let anything out of the sandbox.
-const SANDBOX = JSON.stringify({ permissions: { allow: ["Bash"] }, sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: [] } } });
+const SANDBOX = JSON.stringify({ permissions: { allow: ["Bash", "WebSearch", "WebFetch"] }, sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: [] } } });
 
 // An older claude would ignore sandbox settings it does not know and run Bash unprotected, so refuse it.
 const NEED = [2, 1, 354];
@@ -28,7 +28,7 @@ function runClaude({ system, content, model, effort, bash = false, cwd, onText =
     if (signal?.aborted) return reject(new Error("已停止"));
     const args = ["-p", "--model", model, "--effort", effort, "--input-format", "stream-json", "--output-format", "stream-json",
       "--include-partial-messages", "--verbose", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
-      "--permission-mode", "dontAsk", "--settings", SANDBOX, "--tools", bash ? "Bash,Read" : "", "--system-prompt", system];
+      "--permission-mode", "dontAsk", "--settings", SANDBOX, "--tools", bash ? "Bash,Read,WebSearch,WebFetch" : "", "--system-prompt", system];
     const child = spawn(process.env.DESK_CLAUDE || "claude", args, { cwd, env: cleanEnv(), detached: true, stdio: ["pipe", "pipe", "pipe"] });
     live.add(child);
     let buf = "", err = "", text = "", result = null, settled = false, last = Date.now();
@@ -67,4 +67,4 @@ function runClaude({ system, content, model, effort, bash = false, cwd, onText =
   });
 }
 
-module.exports = { runClaude, killAll, tooOld };
+module.exports = { runClaude, killAll, tooOld, live, kill };

@@ -19,7 +19,7 @@ function fit(box) {
 let fitT; addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeout(() => fit($("#list")), 150); });
 const wide = () => innerWidth >= 1000;
 
-// Three views: photos, sheet (answers on the photos of the answer sheet) and list. On a wide
+// Three views: photos, sheet (answers on the answer sheet, cut out of its photo) and list. On a wide
 // window the photos sit beside the list, so only the other two have a tab.
 let view = "";
 function show(t) {
@@ -84,14 +84,15 @@ function sheets() {
     let el = pages.get(p.id);
     if (!el) {
       el = document.createElement("div"); el.className = "sheet"; pages.set(p.id, el);
-      const img = new Image(); img.alt = `答案卷 ${p.page}`; img.onload = () => { el.ratio = img.naturalHeight / img.naturalWidth; if (view === "sheet") sheets(); };
-      img.src = "photo/" + p.id; el.append(img);
+      const img = new Image(), paper = S.rows.find(r => r.at?.photo === p.id).at.paper;
+      img.onload = () => { const s = Scan.page(img, paper); s.canvas.setAttribute("role", "img"); s.canvas.setAttribute("aria-label", `答案卷 ${p.page}`); el.prepend(s.canvas); el.scan = s; if (view === "sheet") sheets(); };
+      img.src = "photo/" + p.id;
     }
     if ($("#sheets").children[i] !== el) $("#sheets").insertBefore(el, $("#sheets").children[i] || null);
   });
   const keep = new Set();
   for (const r of S.rows) {
-    const page = r.at && pages.get(r.at.photo); if (!page?.ratio) continue;
+    const page = r.at && pages.get(r.at.photo); if (!page?.scan) continue;
     keep.add(r.q);
     let d = spots.get(r.q);
     if (!d) { d = { el: document.createElement("div"), key: "" }; spots.set(r.q, d); d.el.dataset.q = r.q; d.el.tabIndex = 0; d.el.setAttribute("role", "button"); }
@@ -101,10 +102,11 @@ function sheets() {
     d.el.className = `spot ${cls(r)} ${state || "wait"} ${d.el.classList.contains("more") ? "more" : ""} ${r.q === picked ? "on" : ""}`;
     if (key === d.key) continue;
     d.key = key; d.el.classList.remove("more", "spill"); d.el.setAttribute("aria-label", `第 ${r.q} 題`);
-    const [x1, y1, x2, y2] = r.at.box;
+    const at = page.scan.at, on = ([a, b, c, e]) => { const p = [at(a, b), at(c, b), at(c, e), at(a, e)], [xs, ys] = [0, 1].map(k => p.map(v => v[k]).sort((a, b) => a - b)); return [xs[0] + xs[1], ys[0] + ys[1], xs[2] + xs[3], ys[2] + ys[3]].map(v => v / 2).map(v => Math.min(1000, Math.max(0, v))); };
+    const box = on(r.at.box), [x1, y1, x2, y2] = box;                    // from the photo to the straightened page
     d.el.style.cssText = `left:${x1 / 10}%;top:${y1 / 10}%;width:${(x2 - x1) / 10}%;height:${(y2 - y1) / 10}%`;
     d.el.innerHTML = state === "same" ? "✓" : state === "none" ? `<small>${r.ans ? "點這裡看" : "沒算完"}</small>` : state === "text" ? `<div class="w">${rich(r.ans).replace(/(<br>\s*){2,}/g, "<br>").replace(/<br>(?=<span class="katex"><math[^>]*display)/g, "")}</div>` : "";
-    if (state === "text") fitSpot(d.el); else if (state === "marks") drawMarks(d.el, r.at.box, r.marks, page.ratio);
+    if (state === "text") fitSpot(d.el); else if (state === "marks") drawMarks(d.el, box, { t: r.marks.t.map(([x, y, t]) => [...at(x, y), t]), l: r.marks.l.map(([a, b, c, e]) => [...at(a, b), ...at(c, e)]), o: r.marks.o.map(on) }, page.scan.ratio);
   }
   for (const [q, d] of spots) if (!keep.has(q)) { d.el.remove(); spots.delete(q); }
   const r = S.rows.find(r => r.q === picked && r.at); detail.el.hidden = !r;
@@ -117,7 +119,7 @@ function fitSpot(el) {
   while (over() && s > 1.1) { s = +(s - 0.1).toFixed(1); el.style.fontSize = s + "cqw"; }
   if (over()) el.classList.add(el.clientWidth < 60 ? "spill" : "more");
 }
-// Values, lines and circles of one figure. All positions are per mille of the photo.
+// Values, lines and circles of one figure. All positions are per mille of the page.
 function drawMarks(el, [x1, y1, x2, y2], m, ratio) {
   const X = x => (x - x1) / (x2 - x1) * 100, Y = y => (y - y1) / (y2 - y1) * 100;
   const len = m.t.map(t => Math.max(1, t[2].replace(/\\[a-z]+/gi, "x").replace(/[{}$^_\\]/g, "").length));

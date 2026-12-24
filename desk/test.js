@@ -1,7 +1,7 @@
 "use strict";
 const { test, after } = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), http = require("node:http"), path = require("node:path"), { spawn, execFileSync } = require("node:child_process");
-const { Exam, makeBatches, range, readSpots, readMarks, gridMarks } = require("./exam"), { tooOld } = require("./claude"), { toText, download } = require("./notes");
+const { Exam, makeBatches, range, readSpots, readMarks, gridMarks } = require("./exam"), { tooOld } = require("./claude"), { toText, download } = require("./notes"), Scan = require("./scan");
 
 test("batches keep a question group together", () => {
   const g = q => q >= 4 && q <= 9 ? 4 : q;
@@ -11,7 +11,7 @@ test("batches keep a question group together", () => {
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "desk-test-")), log = path.join(tmp, "log"), PORT = 18090 + process.pid % 1000;
 fs.writeFileSync(log, "");
-const srv = spawn(process.execPath, [path.join(__dirname, "server.js")], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ANTHROPIC_API_KEY: "must-not-leak", DESK_DATA: tmp, DESK_PORT: PORT, DESK_NO_OPEN: "1", DESK_CLAUDE: path.join(__dirname, "fake-claude.js"), FAKE_LOG: log } });
+const srv = spawn(process.execPath, [path.join(__dirname, "server.js")], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ANTHROPIC_API_KEY: "must-not-leak", OPENAI_API_KEY: "must-not-leak", DESK_CODEX: path.join(__dirname, "fake-codex.js"), DESK_DATA: tmp, DESK_PORT: PORT, DESK_NO_OPEN: "1", DESK_CLAUDE: path.join(__dirname, "fake-claude.js"), FAKE_LOG: log } });
 after(async () => { const gone = new Promise(r => srv.once("exit", r)); srv.kill(); await gone; fs.rmSync(tmp, { recursive: true, force: true }); });
 const base = `http://localhost:${PORT}`, calls = () => fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l));
 let cookie;
@@ -94,6 +94,18 @@ test("positions that make no sense are dropped", () => {
   for (const bad of ["no", '{"t":[]}']) assert.throws(() => readMarks(bad));
 });
 
+test("a photographed page is found, straightened and evened out", () => {
+  const q = [[0.2, 0.1], [0.9, 0.2], [0.8, 0.9], [0.1, 0.8]], unit = [[0, 0], [1, 0], [1, 1], [0, 1]], to = Scan.quadMap(q, unit), back = Scan.quadMap(unit, q);
+  q.forEach((p, i) => to(...p).forEach((v, k) => assert.ok(Math.abs(v - unit[i][k]) < 1e-9)));
+  to(...back(0.3, 0.6)).forEach((v, k) => assert.ok(Math.abs(v - [0.3, 0.6][k]) < 1e-9));
+  assert.ok(Scan.good(q) && !Scan.good([q[0], q[2], q[1], q[3]]) && !Scan.good(null) && !Scan.good([[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]]));
+  const w = 100, h = 140, g = Uint8Array.from({ length: w * h }, (_, i) => { const x = i % w, y = Math.floor(i / w); return x >= 20 && x < 80 && y >= 14 && y < 126 ? 200 : 60; });
+  Scan.findPaper(g, w, h).flat().forEach((v, i) => assert.ok(Math.abs(v - [0.2, 0.1, 0.8, 0.1, 0.8, 0.9, 0.2, 0.9][i]) < 0.02));
+  const px = new Uint8ClampedArray(200 * 100 * 4).fill(255); for (let y = 0; y < 100; y++) for (let x = 0; x < 200; x++) px.fill((x === 50 || x === 150 ? 0.2 : 1) * (240 - x * 0.4), (y * 200 + x) * 4, (y * 200 + x) * 4 + 3);
+  Scan.whiten(px, 200, 100); const at = x => px[(50 * 200 + x) * 4];
+  assert.ok([10, 100, 190].every(x => at(x) > 235) && at(50) < 30 && at(150) < 30);      // the shadowed side is as white, ink stays dark
+});
+
 test("a table is put into its printed grid", () => {
   const at = [2, 2, 100, 100, 300, 100, 300, 200, 100, 200], put = a => gridMarks(a, at)?.t;
   assert.deepEqual(put("| | |\n|---|---|\n| 0 | −i |\n| i | 0 |"), [[150, 125, "0"], [250, 125, "−i"], [150, 175, "i"], [250, 175, "0"]]);
@@ -148,7 +160,10 @@ test("one exam, start to finish", async () => {
   s = await until(s => settled(s) && s.rows.length === 4);
   const solve = calls().filter(c => !c.index && /請回答/.test(c.ask));
   assert.ok(solve.length && solve.every(c => (c.imgs === 2 || /第 5 題/.test(c.ask)) && c.ask.includes("N = 000000007") && c.ask.includes("姓名：王小明")));    // question paper and answer sheet together
-  assert.ok(calls().every(c => !c.key && c.sandbox.enabled && c.sandbox.failIfUnavailable && !c.sandbox.allowUnsandboxedCommands && !c.sandbox.network.allowedDomains.length));
+  // what Claude refuses is done by Codex, without the user's own settings or an API key
+  const cx = calls().filter(c => c.codex); assert.equal(cx.length, 1);
+  assert.deepEqual([cx[0].imgs, cx[0].sandbox, cx[0].alone, cx[0].key], [1, "workspace-write", true, false]); assert.match(cx[0].ask, /第 3 題/);
+  assert.ok(calls().filter(c => !c.codex).every(c => !c.key && c.sandbox.enabled && c.sandbox.failIfUnavailable && !c.sandbox.allowUnsandboxedCommands && !c.sandbox.network.allowedDomains.length));
   assert.equal(s.rows.find(r => r.q === 1).ans, "N = 000000007");
   assert.equal(s.rows.find(r => r.q === 3).cmp, "不同");
   // each answer has its place on the answer sheet; the one with a printed grid is drawn into it

@@ -48,10 +48,10 @@ main { padding:0 20px calc(110px + env(safe-area-inset-bottom)); }
 .mid .note { border-color:var(--mid); } .low .note { border-color:var(--bad); }
 .dots { color:var(--dim); }
 /* the answer sheet: blue is what to write, as if by pen */
-.sheet { position:relative; container-type:inline-size; margin:0 0 20px; background:#fff; color:#0a3fd6; } .sheet img:first-child { width:100%; display:block; }
+.sheet { position:relative; container-type:inline-size; margin:0 0 20px; background:#fff; color:#0a3fd6; } .sheet canvas { width:100%; display:block; }
 .spot { position:absolute; cursor:pointer; overflow:hidden; line-height:1.35; font-weight:500; }
 .spot.mid { color:#a85200; } .spot.low, .spot.err { color:#d1121f; }
-.spot .w { width:100%; padding:0 .2em; background:rgba(255,255,255,.85); word-break:break-word; } .spot.wrong .w, .spot.wrong.marks { background:rgba(255,226,74,.55); }
+.spot .w { width:100%; padding:0 .2em; word-break:break-word; } .spot.wrong .w, .spot.wrong.marks { background:rgba(255,226,74,.55); }
 .spot.more { -webkit-mask-image:linear-gradient(#000 70%,transparent); mask-image:linear-gradient(#000 70%,transparent); } .spot.spill { overflow:visible; white-space:nowrap; } .spot.spill .w { width:max-content; }
 .spot.wait { border:2px dashed #0a3fd6; animation:pulse 1.2s infinite alternate; } .spot.same { color:#0b8a4b; font-size:2.4cqw; font-weight:700; line-height:1; }
 .spot.none { border:2px dashed #d1121f; color:#d1121f; } .spot small { font-size:max(12px,1.3cqw); background:#fff; padding:0 .3em; }
@@ -140,6 +140,6 @@ svg.efig text { fill:var(--fg); font-size:13px; } svg.efig text.w { fill:var(--m
 <nav id="dock"><button id="album">加照片</button><button id="go" class="solid">開始作答</button></nav>
 <input id="falbum" type="file" accept="image/*,application/pdf" multiple hidden>
 <div id="view" hidden><img alt=""><div><button id="del">刪除</button><button id="again">重讀</button><button id="close">關閉</button></div></div>
-<script src="katex.min.js"></script><script src="render.js"></script><script src="photos.js"></script><script src="desk.js"></script>
+<script src="katex.min.js"></script><script src="render.js"></script><script src="scan.js"></script><script src="photos.js"></script><script src="desk.js"></script>
 </body>
 </html>
