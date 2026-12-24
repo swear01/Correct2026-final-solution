@@ -10,8 +10,7 @@ const { live, kill } = require("./claude");
 const OFF = ["apps", "plugins", "multi_agent", "image_generation", "browser_use", "computer_use", "memories", "hooks", "tool_suggest"].flatMap(f => ["--disable", f]);
 const ALONE = ["--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "-c", "approval_policy=never",
   "-c", "project_doc_max_bytes=0", "-c", "default_permissions=exam",
-  "-c", 'permissions.exam.filesystem={":root"="write","~"="deny",":workspace_roots"={"."="write"}}',
-  "-c", "permissions.exam.network.enabled=true", ...OFF];
+  "-c", 'permissions.exam.filesystem={":root"="write","~"="deny",":workspace_roots"={"."="write"}}', ...OFF];
 // Its ChatGPT login, never an API key left in the shell
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => k === "CODEX_HOME" || !/^(OPENAI|CODEX|ANTHROPIC|CLAUDE)/.test(k)));
 
@@ -27,7 +26,7 @@ function runCodex({ system, content, model, effort, bash = false, cwd, onText = 
     }
     const pdf = files.some(f => f.endsWith(".pdf")) ? "\nPDF 沒有附在訊息裡，請從資料夾打開。" : "", images = files.filter(f => !f.endsWith(".pdf")).flatMap(f => ["-i", f]);
     // like runClaude: a job that only looks at a photo gets no tools (a PDF still has to be opened)
-    const tools = ["-c", `web_search=${bash ? "live" : "disabled"}`, ...(bash || pdf ? [] : ["--disable", "shell_tool", "--disable", "unified_exec"])];
+    const tools = ["-c", `web_search=${bash ? "live" : "disabled"}`, "-c", `permissions.exam.network.enabled=${bash}`, ...(bash || pdf ? [] : ["--disable", "shell_tool", "--disable", "unified_exec"])];
     const child = spawn(process.env.DESK_CODEX || "codex", ["exec", ...ALONE, ...tools, "-c", `model_instructions_file=${JSON.stringify(rules)}`, "-m", model, "-c", `model_reasoning_effort=${effort}`, "--json", "-C", cwd, ...images, "-"],
       { cwd, env: cleanEnv(), detached: true, stdio: ["pipe", "pipe", "pipe"] });
     live.add(child);

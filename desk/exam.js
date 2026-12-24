@@ -68,7 +68,12 @@ function readMarks(text) {
 }
 
 // "最早可解出的 packet = 第 5 個" → "第 5 個": the question in words is not part of what to copy
-const bare = s => s.replace(/^[^\n=$|`]*\p{Script=Han}[^\n=$|`]*\s=\s*([^\n=]+)$/u, "$1");
+const bare = s => /[若當令設則時]|如果|因為|所以|成立/.test(s) ? s : s.replace(/^[^\n=$|`]*\p{Script=Han}[^\n=$|`]*\s=\s*([^\n=]+)$/u, "$1");
+
+// Too many at once passes by itself. The others do not, so trying again is no use: Claude refuses, is not
+// installed or signed in, or its plan is used up.
+const busy = e => /rate.?limit|temporar|overload/i.test(e.message);
+const lasting = e => !busy(e) && /安全檢查|limit|login|authenticat|找不到|請更新|permission denied|native binary/i.test(e.message);
 
 const KIND = { question: "題目卷", sheet: "答案卷", both: "題目卷兼答案卷" };
 
@@ -123,9 +128,8 @@ class Exam {
         for (let n = 1; ; n++) {
           try { return await run(j); }
           catch (e) {
-            const busy = /rate.?limit|temporar|overload/i.test(e.message);       // too many at once, not a used-up plan
-            if (j.ctrl.signal.aborted || n >= (busy ? 5 : 3) || (!busy && /limit|login|authenticat|安全檢查|找不到|請更新/i.test(e.message))) throw e;
-            await new Promise(r => setTimeout(r, n * (busy ? 3000 : 1500)));
+            if (j.ctrl.signal.aborted || n >= (busy(e) ? 5 : 3) || lasting(e)) throw e;
+            await new Promise(r => setTimeout(r, n * (busy(e) ? 3000 : 1500)));
           }
         }
       })().then(res, rej).finally(() => { console.log(`${j.title}：${((Date.now() - j.t0) / 1000).toFixed(1)} 秒`); this.running--; this.jobs = this.jobs.filter(x => x !== j); this.next(); this.changed(); });
@@ -172,8 +176,9 @@ class Exam {
   async claude(j, o) {
     const run = { model: this.opts.model, effort: this.opts.effort, signal: j.ctrl.signal, ...o, cwd: o.cwd || this.folder() };
     try { return await runClaude(run); } catch (e) {
-      // Coding theory is sometimes mistaken for code breaking. The same question then goes to the Codex on this computer.
-      if (!/安全檢查/.test(e.message) || !this.opts.codexModel) throw e;
+      // Coding theory is sometimes mistaken for code breaking. The same question then goes to the Codex on this
+      // computer, and so does everything when Claude cannot be used at all.
+      if (!lasting(e) || !this.opts.codexModel) throw e;
       console.log(`${j.title}：${e.message}，改用 Codex`);
       for (let n = 1; ; n++) {
         try { return await runCodex({ ...run, model: this.opts.codexModel, effort: this.opts.codexEffort, stallMs: undefined }); }
@@ -237,7 +242,7 @@ class Exam {
     const on = this.photos.filter(p => p.spots?.[q]), p = on.filter(p => p.type === "sheet").at(-1) || on.at(-1);
     return p && { photo: p.id, paper: p.paper, ...p.spots[q] };
   }
-  marked(q, r, at) { const m = this.marks[q]; return m && at && m.photo === at.photo && ER.same(m.ans, r.ans) ? m : null; }
+  marked(q, r, at) { const m = this.marks[q]; return m && at && m.st !== "err" && m.photo === at.photo && ER.same(m.ans, r.ans) ? m : null; }
   // Printed figures: Claude says where on the photo each value and line of the answer goes.
   place() {
     if (this.closed) return;
@@ -253,7 +258,7 @@ class Exam {
     const m = this.marks[q] = { photo: at.photo, ans, st: "run" }, p = this.photos.find(p => p.id === at.photo);
     try {
       Object.assign(m, await this.job(`填圖 ${q}`, j => this.claude(j, { system: PROMPT.MARK, effort: "low", content: [this.block(p), { type: "text", text: `第 ${q} 題，圖在 ${at.box.join(" ")} 這個框裡。答案：\n${ans}` }] }).then(r => readMarks(r.text))), { st: "done" });
-    } catch { m.st = "err"; }
+    } catch (e) { m.st = "err"; console.log(`填圖 ${q}：${e.message}`); }
     this.changed();
   }
   // Personal parameters start as soon as the rule is seen, usually before the last photo is taken.
@@ -320,8 +325,8 @@ class Exam {
       for (const [q, a] of found) {
         if (!qs.includes(q) || !own(q)) continue;
         const old = prev.get(q), body = text.match(new RegExp(`^\\s*#{2,4}\\s*(?:第\\s*)?${q}(?!\\d)[\\s\\S]*?(?=^\\s*#{2,4}\\s|(?![\\s\\S]))`, "m"))?.[0] || "";
-        const moved = check && old?.ans && !ER.same(old.ans, bare(a.ans));
-        this.rows[q] = { ans: bare(a.ans.replace(/\n\s*對照\s*[:：][\s\S]*$/, "")), conf: moved && a.conf === "高" ? "中" : a.conf, note: (body.match(/^\s*註\s*[:：]\s*([^\n]*)/m) || [])[1] || "",
+        const ans = bare(a.ans.replace(/\n\s*對照\s*[:：][\s\S]*$/, "")), moved = check && old?.ans && !ER.same(old.ans, ans);
+        this.rows[q] = { ans, conf: moved && a.conf === "高" ? "中" : a.conf, note: (body.match(/^\s*註\s*[:：]\s*([^\n]*)/m) || [])[1] || "",
           cmp: (body.match(/對照\s*[:：]\s*(相同|不同|沒寫)/) || [])[1] || "", st: "done", checked: check };
       }
     };

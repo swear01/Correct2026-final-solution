@@ -108,7 +108,7 @@ test("a photographed page is found, straightened and evened out", () => {
 
 test("an answer does not repeat the question", () => {
   assert.equal(bare("最早可解出的 packet = 第 5 個"), "第 5 個");
-  for (const s of ["N = 5", "第 5 個", "$x=1$ 時 y = 2", "甲 = 1\n乙 = 2"]) assert.equal(bare(s), s);
+  for (const s of ["N = 5", "第 5 個", "$x=1$ 時 y = 2", "甲 = 1\n乙 = 2", "若 n = 1 時成立"]) assert.equal(bare(s), s);
 });
 
 test("a table is put into its printed grid", () => {
@@ -201,4 +201,13 @@ test("one exam, start to finish", async () => {
   for (let i = 0; i < 3; i++) await act({ a: "new" });               // within one second: still separate exams
   s = await until(s => !s.photos.length);
   assert.equal(s.rows.length, 0);
+});
+
+test("long formulas are split only where they can wrap", () => {
+  const seen = [], vm = require("node:vm"), ctx = vm.createContext({ katex: { renderToString: s => { seen.push(s); return ""; } } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../render.js"), "utf8") + ";globalThis.ER = ER", ctx);
+  const parts = t => { seen.length = 0; ctx.ER.rich(`$${t}$`); return seen.map(s => s.replace(/^\{\}/, "").trim()); };
+  assert.deepEqual(parts("a+b=c"), ["a", "+b", "=c"]);
+  assert.deepEqual(parts("2\\pi+1"), ["2\\pi", "+1"]);
+  for (const whole of ["W^+", "W^-", "x\\not\\equiv y", "-1", "f(a=b)", "\\left\\|a=b\\right\\|"]) assert.deepEqual(parts(whole), [whole]);
 });

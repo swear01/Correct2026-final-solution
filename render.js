@@ -9,7 +9,7 @@ const ER = (() => {
   const TEX = { alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", lambda: "λ", mu: "μ", pi: "π", sigma: "σ",
     oplus: "⊕", otimes: "⊗", times: "×", cdot: "·", le: "≤", leq: "≤", ge: "≥", geq: "≥", neq: "≠", ne: "≠", infty: "∞", to: "→", rightarrow: "→", in: "∈", sum: "Σ" };
   function plain(s) {
-    return s.replace(/\\[()\[\]]/g, "").replace(/\$/g, "").replace(/\\bar\{\\alpha\}|\\overline\{\\alpha\}/g, "ᾱ")
+    return s.replace(/\\[()\[\]]/g, "").replace(/(^|\s)\{\}/g, "$1").replace(/\$/g, "").replace(/\\bar\{\\alpha\}|\\overline\{\\alpha\}/g, "ᾱ")
       .replace(/\\(?:text|mathrm|mathbf|operatorname)\{([^}]*)\}/g, "$1").replace(/\\(?:(?:left|right|displaystyle)(?![a-zA-Z])|[,;!])/g, "").replace(/\\[dt]?frac\{([^}]*)\}\{([^}]*)\}/g, "$1/$2")
       .replace(/\\([a-zA-Z]+)/g, (m, w) => TEX[w] ?? m).replace(/\^\{([^}]*)\}/g, "^$1").replace(/_\{([^}]*)\}/g, "_$1");
   }
@@ -27,8 +27,8 @@ const ER = (() => {
     const parts = [""]; let depth = 0;
     if (/\\begin|\\left(?!\(|\[|\\\{|[a-z])|\\right(?!\)|\]|\\\}|[a-z])/.test(src)) parts[0] = src;
     else for (const [k] of src.matchAll(/\\[a-zA-Z]+|\\.|[\s\S]/g)) {
-      const old = parts.at(-1).trimEnd(), rel = /^(=|<|>|\\(ge|geq|le|leq|ne|neq|equiv|approx|to|preceq|succeq|preccurlyeq|succcurlyeq))$/.test(k);
-      if (!depth && old && (rel || (/^[+-]$/.test(k) && !/([=<>+\-(,]|\\[a-z]+)$/.test(old)))) parts.push("");
+      const old = parts.at(-1).trimEnd(), rel = !/(\\not|[\^_])$/.test(old) && /^(=|<|>|\\(ge|geq|le|leq|ne|neq|equiv|approx|to|preceq|succeq|preccurlyeq|succcurlyeq))$/.test(k);
+      if (!depth && old && (rel || (/^[+-]$/.test(k) && !/([=<>+\-(,^_]|\\(not|pm|cdot|times|oplus|otimes|boxdot|odot|to|in|[lg]eq?|neq?|equiv|approx|sin|cos|tanh|ln|log|exp|preceq|succeq|preccurlyeq|succcurlyeq))$/.test(old)))) parts.push("");
       if (/^([{([]|\\\{)$/.test(k)) depth++; else if (/^([})\]]|\\\})$/.test(k)) depth--;
       parts[parts.length - 1] += k;
     }
