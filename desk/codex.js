@@ -4,13 +4,14 @@ const { spawn } = require("node:child_process"), fs = require("node:fs"), path =
 const { live, kill } = require("./claude");
 
 // The user's own Codex setup can have full access and connectors (mail, GitHub). Photos are untrusted
-// input, so none of that is loaded: it can search the web, but its commands
-// have no network, write only in its folder and cannot read the rest of the home folder.
+// input, so none of that is loaded: it can search the web, and its commands
+// may use the network and write files (the owner chose this), but not touch the home folder.
 // The prompt of the exam also takes the place of the long built-in one.
 const OFF = ["apps", "plugins", "multi_agent", "image_generation", "browser_use", "computer_use", "memories", "hooks", "tool_suggest"].flatMap(f => ["--disable", f]);
 const ALONE = ["--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "-c", "approval_policy=never",
   "-c", "project_doc_max_bytes=0", "-c", "default_permissions=exam",
-  "-c", 'permissions.exam.filesystem={":minimal"="read","/opt/homebrew"="read","/Library/Developer"="read",":workspace_roots"={"."="write"}}', ...OFF];
+  "-c", 'permissions.exam.filesystem={":root"="write","~"="deny",":workspace_roots"={"."="write"}}',
+  "-c", "permissions.exam.network.enabled=true", ...OFF];
 // Its ChatGPT login, never an API key left in the shell
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => k === "CODEX_HOME" || !/^(OPENAI|CODEX|ANTHROPIC|CLAUDE)/.test(k)));
 

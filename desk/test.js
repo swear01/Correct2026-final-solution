@@ -163,7 +163,7 @@ test("one exam, start to finish", async () => {
   // what Claude refuses is done by Codex, without the user's own settings or an API key
   const cx = calls().filter(c => c.codex); assert.equal(cx.length, 2);      // the first one fails and is tried again
   assert.deepEqual([cx[1].imgs, cx[1].sandbox, cx[1].alone, cx[1].key, cx[1].web, cx[1].shell], [1, true, true, false, false, false]); assert.match(cx[1].ask, /第 3 題/);
-  assert.ok(calls().filter(c => !c.codex).every(c => !c.key && c.sandbox.enabled && c.sandbox.failIfUnavailable && !c.sandbox.allowUnsandboxedCommands && !c.sandbox.network.allowedDomains.length));
+  assert.ok(calls().filter(c => !c.codex).every(c => !c.key && c.sandbox.enabled && c.sandbox.failIfUnavailable && !c.sandbox.allowUnsandboxedCommands && c.sandbox.filesystem.denyRead.includes(os.homedir())));
   assert.equal(s.rows.find(r => r.q === 1).ans, "N = 000000007");
   assert.equal(s.rows.find(r => r.q === 3).cmp, "不同");
   // each answer has its place on the answer sheet; the one with a printed grid is drawn into it
