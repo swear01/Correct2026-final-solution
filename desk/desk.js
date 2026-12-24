@@ -88,7 +88,7 @@ function pageOf(p) {
   const img = new Image();
   el.swap.onclick = e => { e.stopPropagation(); again.set(p.id, !redrawn(S.photos.find(x => x.id === p.id) || p)); sheets(); };
   img.onload = () => { const s = Scan.page(img, p.at.paper); s.canvas.setAttribute("role", "img"); s.canvas.setAttribute("aria-label", `答案卷 ${p.page}`); el.prepend(s.canvas); el.scan = s; if (view === "sheet") sheets(); };
-  img.onerror = () => { pages.delete(p.id); el.remove(); };            // tried again at the next update
+  img.onerror = () => setTimeout(() => { if (pages.get(p.id) === el) pages.delete(p.id); el.remove(); if (view === "sheet") sheets(); }, 3000);      // tried again; its answers are on the redrawn page meanwhile
   img.src = "photo/" + p.id;
   return el;
 }
@@ -96,11 +96,11 @@ const span = (scan, b) => { const p = [scan.at(b[0], b[1]), scan.at(b[2], b[1]),
 function sheets() {
   const photo = new Map(S.photos.map(p => [p.id, p])), rest = { id: "", page: "" }, groups = new Map(), keep = new Set();
   // between the questions of a question sheet there is no room to write: none of its short answers belongs there
-  const full = new Set(S.rows.filter(r => r.at && tight.get(r.q) === JSON.stringify(r.at) && photo.get(r.at.photo)?.type === "both").map(r => r.at.photo));
+  const full = new Set(S.rows.filter(r => r.at && tight.get(r.q) === JSON.stringify([r.at, r.ans]) && photo.get(r.at.photo)?.type === "both").map(r => r.at.photo));
   for (const r of S.rows) {
     let p = r.at && photo.get(r.at.photo);
     if (p) pageOf({ ...p, at: r.at });
-    if (!p || !pages.get(p.id).scan || tight.get(r.q) === JSON.stringify(r.at) || (full.has(p.id) && !r.at.fig)) p = rest;
+    if (!p || !pages.get(p.id).scan || tight.get(r.q) === JSON.stringify([r.at, r.ans]) || (full.has(p.id) && !r.at.fig)) p = rest;
     if (!groups.has(p.id)) groups.set(p.id, { p, rows: [] });
     groups.get(p.id).rows.push(r); keep.add(r.q);
   }
@@ -161,7 +161,7 @@ function spot(r, page, flow) {
   d.el.innerHTML = state === "same" ? "✓" : state === "none" ? `<small>${r.ans ? "點這裡看" : "沒算完"}</small>` : state === "text" ? text(r.ans) : "";
   if (state === "text") fitSpot(d.el); else if (state === "marks") drawMarks(d.el, box, { t: r.marks.t.map(([x, y, t]) => [...at(x, y), t]), l: r.marks.l.map(([a, b, c, e]) => [...at(a, b), ...at(c, e)]), o: r.marks.o.map(b => span(page.scan, b)) }, page.scan.ratio);
   if (!d.el.classList.contains("spill")) return false;
-  tight.set(r.q, JSON.stringify(r.at)); return true;
+  tight.set(r.q, JSON.stringify([r.at, r.ans])); return true;
 }
 // The largest size that fits the blank space; an answer that never fits is cut with a fade and read beside the sheet.
 function fitSpot(el) {
@@ -181,7 +181,7 @@ function drawMarks(el, [x1, y1, x2, y2], m, ratio) {
 }
 function pick(q) { picked = q; sheets(); }
 $("#sheets").onclick = e => { const q = +e.target.closest("[data-q]")?.dataset.q || 0; pick(q === picked ? 0 : q); };
-$("#sheets").onkeydown = e => { if (e.key === "Enter" && e.target.dataset.q) pick(+e.target.dataset.q); };
+$("#sheets").onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target.dataset.q) { e.preventDefault(); e.target.click(); } };
 
 $("#map").onclick = e => {
   const q = +e.target.closest("[data-q]")?.dataset.q; if (!q) return;

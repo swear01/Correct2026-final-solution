@@ -39,7 +39,7 @@ function readSpots(text, qs) {
     const [q, kind, ...v] = line.trim().split(/\s+/), grid = kind === "格" ? v.splice(0, 2).map(Number) : null, at = nums(v, grid ? 8 : 4);
     if (!qs.includes(+q) || !/^[字圖格]$/.test(kind) || !at) continue;
     const xs = at.filter((_, i) => i % 2 === 0), ys = at.filter((_, i) => i % 2), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-    if (box[2] > box[0] && box[3] > box[1]) out[q] = { fig: kind !== "字", box, ...(grid?.every(n => n > 0 && n <= 40) && { grid: [...grid, ...at] }) };
+    if (box[2] > box[0] && box[3] > box[1]) out[+q] = { fig: kind !== "字", box, ...(grid?.every(n => n > 0 && n <= 40) && { grid: [...grid, ...at] }) };
   }
   return out;
 }
@@ -66,6 +66,9 @@ function readMarks(text) {
   if (!out.t.length && !out.l.length && !out.o.length) throw new Error("沒有畫出東西");
   return out;
 }
+
+// "最早可解出的 packet = 第 5 個" → "第 5 個": the question in words is not part of what to copy
+const bare = s => s.replace(/^[^\n=$|`]*\p{Script=Han}[^\n=$|`]*\s=\s*([^\n=]+)$/u, "$1");
 
 const KIND = { question: "題目卷", sheet: "答案卷", both: "題目卷兼答案卷" };
 
@@ -190,7 +193,7 @@ class Exam {
     const p = this.photos.find(x => x.id === id); if (!p) return;
     this.photos = this.photos.filter(x => x !== p); fs.rmSync(this.file(p), { force: true }); this.b64?.delete(id);
     for (const [q, m] of Object.entries(this.marks)) if (m.photo === id) delete this.marks[q];
-    this.changed(); this.pump();
+    this.place(); this.changed(); this.pump();
   }
   reread(id) { const p = this.photos.find(x => x.id === id && x.st === "err"); if (p) this.index(p); }
   async index(p) {
@@ -317,8 +320,8 @@ class Exam {
       for (const [q, a] of found) {
         if (!qs.includes(q) || !own(q)) continue;
         const old = prev.get(q), body = text.match(new RegExp(`^\\s*#{2,4}\\s*(?:第\\s*)?${q}(?!\\d)[\\s\\S]*?(?=^\\s*#{2,4}\\s|(?![\\s\\S]))`, "m"))?.[0] || "";
-        const moved = check && old?.ans && !ER.same(old.ans, a.ans);
-        this.rows[q] = { ans: a.ans.replace(/\n\s*對照\s*[:：][\s\S]*$/, ""), conf: moved && a.conf === "高" ? "中" : a.conf, note: (body.match(/^\s*註\s*[:：]\s*([^\n]*)/m) || [])[1] || "",
+        const moved = check && old?.ans && !ER.same(old.ans, bare(a.ans));
+        this.rows[q] = { ans: bare(a.ans.replace(/\n\s*對照\s*[:：][\s\S]*$/, "")), conf: moved && a.conf === "高" ? "中" : a.conf, note: (body.match(/^\s*註\s*[:：]\s*([^\n]*)/m) || [])[1] || "",
           cmp: (body.match(/對照\s*[:：]\s*(相同|不同|沒寫)/) || [])[1] || "", st: "done", checked: check };
       }
     };
@@ -386,4 +389,4 @@ class Exam {
   }
 }
 
-module.exports = { Exam, makeBatches, range, readSpots, readMarks, gridMarks };
+module.exports = { Exam, makeBatches, range, readSpots, readMarks, gridMarks, bare };

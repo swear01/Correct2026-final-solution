@@ -52,7 +52,8 @@ const Scan = (() => {
     }
     const near = f => { const out = new Float32Array(cw * ch); for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const v = []; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if (y + j >= 0 && y + j < ch && x + i >= 0 && x + i < cw) v.push(bg[(y + j) * cw + x + i]); out[y * cw + x] = f(v, bg[y * cw + x]); } bg = out; };
     near((v, own) => { const m = Math.max(...v); return own < m * 0.6 ? m : own; }); near(v => v.reduce((a, b) => a + b) / v.length);      // a filled disc is not dark paper, a shadow is
-    const LO = 0.25, HI = 0.94;
+    const paper = Float32Array.from(bg).sort()[Math.floor(bg.length * 0.9)] * 0.3; bg = bg.map(v => Math.max(v, paper));      // darker than any shadow: a large printed area
+    const LO = 0.25, HI = 0.94;      // of the brightness of the paper: ink below, bare paper above
     for (let y = 0; y < h; y++) {
       const fy = Math.min(ch - 1, Math.max(0, (y + 0.5) / C - 0.5)), y0 = Math.floor(fy), y1 = Math.min(ch - 1, y0 + 1), ky = fy - y0;
       for (let x = 0; x < w; x++) {

@@ -1,7 +1,7 @@
 "use strict";
 const { test, after } = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), http = require("node:http"), path = require("node:path"), { spawn, execFileSync } = require("node:child_process");
-const { Exam, makeBatches, range, readSpots, readMarks, gridMarks } = require("./exam"), { tooOld } = require("./claude"), { toText, download } = require("./notes"), Scan = require("./scan");
+const { Exam, makeBatches, range, readSpots, readMarks, gridMarks, bare } = require("./exam"), { tooOld } = require("./claude"), { toText, download } = require("./notes"), Scan = require("./scan");
 
 test("batches keep a question group together", () => {
   const g = q => q >= 4 && q <= 9 ? 4 : q;
@@ -106,10 +106,15 @@ test("a photographed page is found, straightened and evened out", () => {
   assert.ok([10, 100, 190].every(x => at(x) > 235) && at(50) < 30 && at(150) < 30);      // the shadowed side is as white, ink stays dark
 });
 
+test("an answer does not repeat the question", () => {
+  assert.equal(bare("最早可解出的 packet = 第 5 個"), "第 5 個");
+  for (const s of ["N = 5", "第 5 個", "$x=1$ 時 y = 2", "甲 = 1\n乙 = 2"]) assert.equal(bare(s), s);
+});
+
 test("a table is put into its printed grid", () => {
   // photographed from the side: the middle of the sheet is nearer to the small, far end
   const far = gridMarks("| a | b |\n|---|---|\n| 1 | 2 |", [1, 2, 0, 0, 900, 300, 900, 600, 0, 900]).t;
-  assert.ok(far[0][0] > 300 && far[1][0] > 740 && far.every(p => p[1] === 450), JSON.stringify(far));
+  assert.ok(far[0][0] > 300 && far[1][0] > 740 && far.every(p => Math.abs(p[1] - 450) < 1), JSON.stringify(far));
   const at = [2, 2, 100, 100, 300, 100, 300, 200, 100, 200], put = a => gridMarks(a, at)?.t;
   assert.deepEqual(put("| | |\n|---|---|\n| 0 | −i |\n| i | 0 |"), [[150, 125, "0"], [250, 125, "−i"], [150, 175, "i"], [250, 175, "0"]]);
   assert.deepEqual(put("| 1 | **3** |\n|---|---|\n| **4** | 0 |"), [[250, 125, "3"], [150, 175, "4"]]);      // the rest is printed

@@ -10,7 +10,7 @@ const ER = (() => {
     oplus: "⊕", otimes: "⊗", times: "×", cdot: "·", le: "≤", leq: "≤", ge: "≥", geq: "≥", neq: "≠", ne: "≠", infty: "∞", to: "→", rightarrow: "→", in: "∈", sum: "Σ" };
   function plain(s) {
     return s.replace(/\\[()\[\]]/g, "").replace(/\$/g, "").replace(/\\bar\{\\alpha\}|\\overline\{\\alpha\}/g, "ᾱ")
-      .replace(/\\(?:text|mathrm|mathbf|operatorname)\{([^}]*)\}/g, "$1").replace(/\\(?:left|right|displaystyle|[,;!])/g, "").replace(/\\[dt]?frac\{([^}]*)\}\{([^}]*)\}/g, "$1/$2")
+      .replace(/\\(?:text|mathrm|mathbf|operatorname)\{([^}]*)\}/g, "$1").replace(/\\(?:(?:left|right|displaystyle)(?![a-zA-Z])|[,;!])/g, "").replace(/\\[dt]?frac\{([^}]*)\}\{([^}]*)\}/g, "$1/$2")
       .replace(/\\([a-zA-Z]+)/g, (m, w) => TEX[w] ?? m).replace(/\^\{([^}]*)\}/g, "^$1").replace(/_\{([^}]*)\}/g, "_$1");
   }
   // Rich answer rendering: Markdown tables, LaTeX ($…$, $$…$$, \(…\), \[…\]) via KaTeX → MathML,
@@ -25,7 +25,7 @@ const ER = (() => {
   // wraps by itself. Pieces start at = ≥ ≤ + − outside brackets.
   function inlineTex(src) {
     const parts = [""]; let depth = 0;
-    if (/\\begin|\\left(?![([\\])|\\right(?![)\]\\])/.test(src)) parts[0] = src;
+    if (/\\begin|\\left(?!\(|\[|\\\{|[a-z])|\\right(?!\)|\]|\\\}|[a-z])/.test(src)) parts[0] = src;
     else for (const [k] of src.matchAll(/\\[a-zA-Z]+|\\.|[\s\S]/g)) {
       const old = parts.at(-1).trimEnd(), rel = /^(=|<|>|\\(ge|geq|le|leq|ne|neq|equiv|approx|to|preceq|succeq|preccurlyeq|succcurlyeq))$/.test(k);
       if (!depth && old && (rel || (/^[+-]$/.test(k) && !/([=<>+\-(,]|\\[a-z]+)$/.test(old)))) parts.push("");

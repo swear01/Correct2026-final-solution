@@ -48,7 +48,7 @@ main { padding:0 20px calc(110px + env(safe-area-inset-bottom)); }
 .mid .note { border-color:var(--mid); } .low .note { border-color:var(--bad); }
 .dots { color:var(--dim); }
 /* the answer sheet: blue is what to write, as if by pen */
-.sheet { position:relative; container-type:inline-size; margin:0 0 20px; background:#fff; color:#0a3fd6; } .sheet canvas { width:100%; display:block; }
+.sheet { position:relative; container-type:inline-size; margin:0 0 20px; background:#fff; color:#0a3fd6; } .sheet canvas { width:100%; display:block; } .sheet img.fig { pointer-events:none; }
 .spot { position:absolute; cursor:pointer; overflow:hidden; line-height:1.35; font-weight:500; }
 .spot.mid { color:#a85200; } .spot.low, .spot.err { color:#d1121f; }
 .spot .w { width:100%; padding:0 .2em; word-break:break-word; } .spot.wrong .w, .spot.wrong.marks { background:rgba(255,226,74,.55); }
