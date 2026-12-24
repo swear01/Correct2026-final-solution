@@ -8,8 +8,8 @@ const { killAll } = require("./claude"), notes = require("./notes");
 
 const env = process.env, PORT = +(env.DESK_PORT || 8090), DATA = path.resolve(env.DESK_DATA || path.join(__dirname, "data"));
 const opts = {
-  model: env.DESK_MODEL || "opus", effort: env.DESK_EFFORT || "medium", checkEffort: env.DESK_CHECK_EFFORT || "high",
-  indexModel: env.DESK_INDEX_MODEL || "sonnet", workers: +(env.DESK_WORKERS || 12), batch: +(env.DESK_BATCH || 5), check: env.DESK_CHECK !== "0", notes: notes.DIR,
+  model: env.DESK_MODEL || "opus", effort: env.DESK_EFFORT || "medium", checkEffort: env.DESK_CHECK_EFFORT || "medium",
+  indexModel: env.DESK_INDEX_MODEL || "sonnet", codexModel: env.DESK_CODEX_MODEL ?? "gpt-6.3-astra", codexEffort: env.DESK_CODEX_EFFORT || "medium", workers: +(env.DESK_WORKERS || 12), batch: +(env.DESK_BATCH || 5), check: env.DESK_CHECK !== "0", notes: notes.DIR,
 };
 fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
 const cfgFile = path.join(DATA, "config.json");
@@ -32,7 +32,7 @@ function openExam(name) {
 }
 function stamp() { return new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19).replace(/[T:]/g, "-"); }
 
-const FILES = { "/": ["desk/index.html", "text/html"], "/desk.js": ["desk/desk.js", "text/javascript"], "/base.css": ["desk/base.css", "text/css"], "/photos.js": ["desk/photos.js", "text/javascript"], "/phone.js": ["desk/phone.js", "text/javascript"], "/render.js": ["render.js", "text/javascript"], "/katex.min.js": ["katex.min.js", "text/javascript"], "/icon.svg": ["icon.svg", "image/svg+xml"] };
+const FILES = { "/": ["desk/index.html", "text/html"], "/desk.js": ["desk/desk.js", "text/javascript"], "/base.css": ["desk/base.css", "text/css"], "/scan.js": ["desk/scan.js", "text/javascript"], "/photos.js": ["desk/photos.js", "text/javascript"], "/phone.js": ["desk/phone.js", "text/javascript"], "/render.js": ["render.js", "text/javascript"], "/katex.min.js": ["katex.min.js", "text/javascript"], "/icon.svg": ["icon.svg", "image/svg+xml"] };
 const CAMERA = ["/", "/events", "/base.css", "/photos.js", "/phone.js", "/icon.svg"];   // all a phone may use, besides /photo/
 const HEAD = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
   "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
@@ -131,7 +131,6 @@ const server = http.createServer(async (req, res) => {
       const c = JSON.parse(await body(req, 1e5));
       if (c.a === "start") exam.start();
       else if (c.a === "redo") exam.redo((c.qs || []).map(Number).filter(q => exam.rows[q]));
-      else if (c.a === "copied") exam.setCopied(+c.q, c.ok);
       else if (c.a === "ask" && String(c.text || "").trim()) exam.ask(String(c.text).slice(0, 4000));
       else if (c.a === "me") { config.sid = String(c.sid || "").trim().slice(0, 20); config.name = String(c.name || "").trim().slice(0, 40); saveConfig(); exam.setConfig({ sid: config.sid, name: config.name }); }
       else if (c.a === "new") { let name = stamp(), n = 1; while (fs.existsSync(path.join(DATA, name))) name = `${stamp()}-${++n}`; exam.close(); openExam(name); push(); }                   // the old exam stays on disk

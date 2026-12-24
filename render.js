@@ -9,8 +9,8 @@ const ER = (() => {
   const TEX = { alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", lambda: "λ", mu: "μ", pi: "π", sigma: "σ",
     oplus: "⊕", otimes: "⊗", times: "×", cdot: "·", le: "≤", leq: "≤", ge: "≥", geq: "≥", neq: "≠", ne: "≠", infty: "∞", to: "→", rightarrow: "→", in: "∈", sum: "Σ" };
   function plain(s) {
-    return s.replace(/\\[()\[\]]/g, "").replace(/\$/g, "").replace(/\\bar\{\\alpha\}|\\overline\{\\alpha\}/g, "ᾱ")
-      .replace(/\\(?:text|mathrm|mathbf|operatorname)\{([^}]*)\}/g, "$1").replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, "$1/$2")
+    return s.replace(/\\[()\[\]]/g, "").replace(/(^|\s)\{\}/g, "$1").replace(/\$/g, "").replace(/\\bar\{\\alpha\}|\\overline\{\\alpha\}/g, "ᾱ")
+      .replace(/\\(?:text|mathrm|mathbf|operatorname)\{([^}]*)\}/g, "$1").replace(/\\(?:(?:left|right|displaystyle)(?![a-zA-Z])|[,;!])/g, "").replace(/\\[dt]?frac\{([^}]*)\}\{([^}]*)\}/g, "$1/$2")
       .replace(/\\([a-zA-Z]+)/g, (m, w) => TEX[w] ?? m).replace(/\^\{([^}]*)\}/g, "^$1").replace(/_\{([^}]*)\}/g, "_$1");
   }
   // Rich answer rendering: Markdown tables, LaTeX ($…$, $$…$$, \(…\), \[…\]) via KaTeX → MathML,
@@ -20,6 +20,19 @@ const ER = (() => {
     if (!K) return esc(plain(src));
     try { return K.renderToString(src, { output: "mathml", displayMode: display, throwOnError: false, strict: "ignore", trust: false, maxSize: 50, maxExpand: 500 }); }
     catch { return esc(plain(src)); }
+  }
+  // A formula inside a line: full-size fractions, and in pieces so that a long one can wrap. MathML never
+  // wraps by itself. Pieces start at = ≥ ≤ + − outside brackets.
+  function inlineTex(src) {
+    const parts = [""]; let depth = 0;
+    if (/\\begin|\\left(?!\(|\[|\\\{|[a-z])|\\right(?!\)|\]|\\\}|[a-z])/.test(src)) parts[0] = src;
+    else for (const [k] of src.matchAll(/\\[a-zA-Z]+|\\.|[\s\S]/g)) {
+      const old = parts.at(-1).trimEnd(), rel = !/(\\not|[\^_])$/.test(old) && /^(=|<|>|\\(ge|geq|le|leq|ne|neq|equiv|approx|to|preceq|succeq|preccurlyeq|succcurlyeq))$/.test(k);
+      if (!depth && old && (rel || (/^[+-]$/.test(k) && !/([=<>+\-(,^_]|\\(not|pm|cdot|times|oplus|otimes|boxdot|odot|to|in|[lg]eq?|neq?|equiv|approx|sin|cos|tanh|ln|log|exp|preceq|succeq|preccurlyeq|succcurlyeq))$/.test(old)))) parts.push("");
+      if (/^([{([]|\\\{)$/.test(k)) depth++; else if (/^([})\]]|\\\})$/.test(k)) depth--;
+      parts[parts.length - 1] += k;
+    }
+    return parts.map((p, i) => tex((/frac/.test(p) ? "\\displaystyle " : "") + (i ? "{}" : "") + p, false)).join("<wbr>");
   }
   function svgImg(src) {
     const b64 = btoa(unescape(encodeURIComponent(src.trim())));
@@ -33,7 +46,7 @@ const ER = (() => {
       .replace(/^\s*(<svg[\s\S]*?<\/svg>)/gim, (_, svg) => put(svgImg(svg)))
       .replace(/```[a-z]*\n?([\s\S]*?)```/g, (_, c) => put(`<pre class="code">${esc(c.replace(/\n$/, ""))}</pre>`))
       .replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_, a, b) => put(tex(a ?? b, true)))
-      .replace(/\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g, (_, a, b) => put(tex(a ?? b, false)));
+      .replace(/\\\(([\s\S]+?)\\\)|\$([^$\n]+?)\$/g, (_, a, b) => put(inlineTex(a ?? b)));
     const lines = t.split("\n"), out = [];
     const cells = l => l.trim().replace(/^\|/, "").replace(/\|\s*$/, "").split("|").map(c => c.trim());
     const inline = l => esc(l).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")

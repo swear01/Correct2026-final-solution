@@ -1,6 +1,6 @@
 "use strict";
 // One headless Claude Code run: images + text in, streamed text out.
-const { spawn } = require("node:child_process");
+const { spawn } = require("node:child_process"), os = require("node:os");
 
 const live = new Set();
 const kill = child => { try { process.kill(-child.pid, "SIGKILL"); } catch {} };
@@ -10,10 +10,11 @@ const killAll = () => live.forEach(kill);
 // `claude -p` to pay-per-token billing, so none of those variables are passed on.
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => k === "CLAUDE_CONFIG_DIR" || !/^(ANTHROPIC|CLAUDE)/.test(k)));
 
-// Photos are untrusted input: Bash runs only inside the sandbox, with no network. The allow rule is
+// Only the owner uses this and takes the photos, so photos are trusted (see README). Bash may use the network and write files (the owner chose this), but cannot read the
+// home folder, so nothing private can be sent out. The allow rule is
 // needed because nobody can answer a prompt here, and compound commands would otherwise be denied;
 // with allowUnsandboxedCommands off it cannot let anything out of the sandbox.
-const SANDBOX = JSON.stringify({ permissions: { allow: ["Bash"] }, sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: [] } } });
+const SANDBOX = JSON.stringify({ permissions: { allow: ["Bash", "WebSearch", "WebFetch"] }, sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, network: { allowedDomains: ["*"] }, filesystem: { allowWrite: ["/"], denyRead: [os.homedir()] } } });
 
 // An older claude would ignore sandbox settings it does not know and run Bash unprotected, so refuse it.
 const NEED = [2, 1, 354];
@@ -28,7 +29,7 @@ function runClaude({ system, content, model, effort, bash = false, cwd, onText =
     if (signal?.aborted) return reject(new Error("已停止"));
     const args = ["-p", "--model", model, "--effort", effort, "--input-format", "stream-json", "--output-format", "stream-json",
       "--include-partial-messages", "--verbose", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
-      "--permission-mode", "dontAsk", "--settings", SANDBOX, "--tools", bash ? "Bash,Read" : "", "--system-prompt", system];
+      "--permission-mode", "dontAsk", "--settings", SANDBOX, "--tools", bash ? "Bash,Read,WebSearch,WebFetch" : "", "--system-prompt", system];
     const child = spawn(process.env.DESK_CLAUDE || "claude", args, { cwd, env: cleanEnv(), detached: true, stdio: ["pipe", "pipe", "pipe"] });
     live.add(child);
     let buf = "", err = "", text = "", result = null, settled = false, last = Date.now();
@@ -59,7 +60,7 @@ function runClaude({ system, content, model, effort, bash = false, cwd, onText =
     child.on("error", e => finish(new Error(e.code === "ENOENT" ? "找不到 claude 指令" : e.message)));
     child.on("close", code => {
       if (buf) line(buf);
-      if (!result || result.is_error) return finish(new Error(String(result?.result || err.trim() || `claude 結束碼 ${code}`).slice(0, 300)));
+      if (!result || result.is_error) return finish(new Error(/safeguards flagged/i.test(result?.result) ? "被 Claude 的安全檢查擋下" : String(result?.result || err.trim() || `claude 結束碼 ${code}`).slice(0, 300)));
       if (result.permission_denials?.length) console.warn(`工具被拒 ${result.permission_denials.length} 次：${JSON.stringify(result.permission_denials[0]).slice(0, 200)}`);
       finish(null, { text: text || result.result || "", usage: result.usage || {} });
     });
@@ -67,4 +68,4 @@ function runClaude({ system, content, model, effort, bash = false, cwd, onText =
   });
 }
 
-module.exports = { runClaude, killAll, tooOld };
+module.exports = { runClaude, killAll, tooOld, live, kill };
