@@ -1,7 +1,7 @@
 "use strict";
 const { test, after } = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), net = require("node:net"), http = require("node:http"), path = require("node:path"), { spawn, execFileSync } = require("node:child_process");
-const { Exam, makeBatches, range } = require("./exam"), { tooOld } = require("./claude"), { toText, download } = require("./notes");
+const { Exam, makeBatches, range, readSpots, readMarks, gridMarks } = require("./exam"), { tooOld } = require("./claude"), { toText, download } = require("./notes");
 
 test("batches keep a question group together", () => {
   const g = q => q >= 4 && q <= 9 ? 4 : q;
@@ -87,6 +87,21 @@ test("lecture notebooks become text; a broken one is skipped and folders are lef
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("positions that make no sense are dropped", () => {
+  assert.deepEqual(readSpots("1 字 10 20 30 40\n2 圖 50 50 50 60\n9 字 1 1 2 2\n3 格 1 1 2 2", [1, 2, 3]), { 1: { fig: false, box: [10, 20, 30, 40] } });
+  assert.deepEqual(readSpots("4 格 2 2 100 100 300 100 300 200 100 220", [4]), { 4: { fig: true, box: [100, 100, 300, 220], grid: [2, 2, 100, 100, 300, 100, 300, 200, 100, 220] } });
+  assert.deepEqual(readMarks('ok {"t":[[1,2,"a"],[1,"?","b"],[1,2,""]],"l":[[1,2,3]],"o":null}'), { t: [[1, 2, "a"]], l: [], o: [] });
+  for (const bad of ["no", '{"t":[]}']) assert.throws(() => readMarks(bad));
+});
+
+test("a table is put into its printed grid", () => {
+  const at = [2, 2, 100, 100, 300, 100, 300, 200, 100, 200], put = a => gridMarks(a, at)?.t;
+  assert.deepEqual(put("| | |\n|---|---|\n| 0 | −i |\n| i | 0 |"), [[150, 125, "0"], [250, 125, "−i"], [150, 175, "i"], [250, 175, "0"]]);
+  assert.deepEqual(put("| 1 | **3** |\n|---|---|\n| **4** | 0 |"), [[250, 125, "3"], [150, 175, "4"]]);      // the rest is printed
+  assert.deepEqual(put("| | x | y |\n|---|---|---|\n| a | 1 | 2 |\n| b | 3 | 4 |").map(t => t[2]), ["1", "2", "3", "4"]);
+  for (const no of ["7", "| 1 | 2 |\n|---|---|", "| 1 | 2 |\n| 3 | 4 |\nand\n| 1 | 2 |"]) assert.equal(put(no), undefined);
+});
+
 test("a claude without the sandbox settings is refused", () => {
   assert.deepEqual(["2.1.353", "1.9.999", undefined, "2.1.354", "2.2.0", "3.0.0"].map(tooOld), [true, true, true, false, false, false]);
 });
@@ -136,18 +151,19 @@ test("one exam, start to finish", async () => {
   assert.ok(calls().every(c => !c.key && c.sandbox.enabled && c.sandbox.failIfUnavailable && !c.sandbox.allowUnsandboxedCommands && !c.sandbox.network.allowedDomains.length));
   assert.equal(s.rows.find(r => r.q === 1).ans, "N = 000000007");
   assert.equal(s.rows.find(r => r.q === 3).cmp, "不同");
+  // each answer has its place on the answer sheet; the one with a printed grid is drawn into it
+  assert.deepEqual(s.rows.map(r => [r.q, r.at.photo, r.at.fig, r.at.box[1]]), [[1, "photo-2", false, 100], [2, "photo-2", false, 200], [3, "photo-2", true, 300], [5, "photo-2", false, 500]]);
+  assert.deepEqual(s.rows.map(r => r.marks), [null, null, { st: "done", t: [[200, 350, "7"]], l: [[200, 350, 1000, 350]], o: [] }, null]);
   const r5 = s.rows.find(r => r.q === 5);
   assert.deepEqual([r5.ans, r5.conf, r5.checked], ["A5x", "中", true]);         // unsure → second look
 
   // the missing page arrives late: only its questions are answered again, now with both of their pages
-  await act({ a: "copied", q: 2, ok: true });
   const before = calls().length;
   await photo("photo-3", { type: "question", page: "2", questions: [{ q: 5, g: 5 }, { q: 6, g: 6 }] });
   s = await until(s => settled(s) && s.rows.length === 5);
   assert.deepEqual(s.warn, []);
   assert.match(calls().slice(before).find(c => !c.index).ask, /請回答第 5–6 題/);
   assert.equal(calls().slice(before).find(c => !c.index).imgs, 2);
-  assert.equal(s.rows.find(r => r.q === 2).ok, true);
 
   await act({ a: "ask", text: "why?" });
   s = await until(s => s.asks[0]?.st === "done");

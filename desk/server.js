@@ -9,7 +9,7 @@ const { killAll } = require("./claude"), notes = require("./notes");
 const env = process.env, PORT = +(env.DESK_PORT || 8090), DATA = path.resolve(env.DESK_DATA || path.join(__dirname, "data"));
 const opts = {
   model: env.DESK_MODEL || "opus", effort: env.DESK_EFFORT || "medium", checkEffort: env.DESK_CHECK_EFFORT || "high",
-  indexModel: env.DESK_INDEX_MODEL || "sonnet", workers: +(env.DESK_WORKERS || 12), batch: +(env.DESK_BATCH || 5), check: env.DESK_CHECK !== "0", notes: notes.DIR,
+  indexModel: env.DESK_INDEX_MODEL || "sonnet", model2: "sonnet", workers: +(env.DESK_WORKERS || 12), batch: +(env.DESK_BATCH || 5), check: env.DESK_CHECK !== "0", notes: notes.DIR,
 };
 fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
 const cfgFile = path.join(DATA, "config.json");
@@ -131,7 +131,6 @@ const server = http.createServer(async (req, res) => {
       const c = JSON.parse(await body(req, 1e5));
       if (c.a === "start") exam.start();
       else if (c.a === "redo") exam.redo((c.qs || []).map(Number).filter(q => exam.rows[q]));
-      else if (c.a === "copied") exam.setCopied(+c.q, c.ok);
       else if (c.a === "ask" && String(c.text || "").trim()) exam.ask(String(c.text).slice(0, 4000));
       else if (c.a === "me") { config.sid = String(c.sid || "").trim().slice(0, 20); config.name = String(c.name || "").trim().slice(0, 40); saveConfig(); exam.setConfig({ sid: config.sid, name: config.name }); }
       else if (c.a === "new") { let name = stamp(), n = 1; while (fs.existsSync(path.join(DATA, name))) name = `${stamp()}-${++n}`; exam.close(); openExam(name); push(); }                   // the old exam stays on disk

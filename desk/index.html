@@ -33,7 +33,6 @@ main { padding:0 20px calc(110px + env(safe-area-inset-bottom)); }
 .mid .n { background:var(--mid); } .low .n, .err .n { background:var(--bad); }
 .wait .n, .run .n { background:none; border-color:var(--dim); color:var(--mut); }
 .run .n { animation:pulse 1.2s infinite alternate; }
-.ok .n { background:none; border-color:var(--line); color:var(--dim); animation:none; }
 /* answers */
 #map { display:grid; grid-template-columns:repeat(auto-fill,minmax(36px,1fr)); gap:4px 0; padding:16px 0 12px; }
 #map button { height:36px; display:grid; place-items:center; } #map .n { width:30px; height:30px; font-size:13px; }
@@ -43,12 +42,27 @@ main { padding:0 20px calc(110px + env(safe-area-inset-bottom)); }
 .row .q { flex:none; width:50px; padding:14px 0; align-self:stretch; display:flex; align-items:flex-start; }
 .row .b { flex:1; min-width:0; padding:16px 0 15px; }
 .row.wrong .ans { color:var(--bad); }
-.row.ok .b { opacity:.3; }
 .row.wait .ans, .row.run .ans { opacity:.5; }
 .ans { font-size:19px; line-height:1.6; word-break:break-word; }
 .note { color:var(--mut); font-size:15px; margin-top:4px; padding-left:12px; border-left:2px solid var(--dim); }
 .mid .note { border-color:var(--mid); } .low .note { border-color:var(--bad); }
 .dots { color:var(--dim); }
+/* the answer sheet: blue is what to write, as if by pen */
+.sheet { position:relative; container-type:inline-size; margin:0 0 20px; background:#fff; color:#0a3fd6; } .sheet img:first-child { width:100%; display:block; }
+.spot { position:absolute; cursor:pointer; overflow:hidden; line-height:1.35; font-weight:500; }
+.spot.mid { color:#a85200; } .spot.low, .spot.err { color:#d1121f; }
+.spot .w { width:100%; padding:0 .2em; background:rgba(255,255,255,.85); word-break:break-word; } .spot.wrong .w, .spot.wrong.marks { background:rgba(255,226,74,.55); }
+.spot.more { -webkit-mask-image:linear-gradient(#000 70%,transparent); mask-image:linear-gradient(#000 70%,transparent); } .spot.spill { overflow:visible; white-space:nowrap; } .spot.spill .w { width:max-content; }
+.spot.wait { border:2px dashed #0a3fd6; animation:pulse 1.2s infinite alternate; } .spot.same { color:#0b8a4b; font-size:2.4cqw; font-weight:700; line-height:1; }
+.spot.none { border:2px dashed #d1121f; color:#d1121f; } .spot small { font-size:max(12px,1.3cqw); background:#fff; padding:0 .3em; }
+.spot.marks { overflow:visible; z-index:1; } .spot svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; } .spot svg line, .spot svg ellipse { fill:none; stroke:currentColor; stroke-width:2.5; vector-effect:non-scaling-stroke; }
+.spot span[style] { position:absolute; transform:translate(-50%,-50%); white-space:nowrap; line-height:1; text-shadow:0 0 3px #fff,0 0 3px #fff; }
+.spot:hover, .spot.on { outline:2px solid currentColor; outline-offset:2px; } .spot:focus-visible { outline:3px solid currentColor; }
+.spot table.md { margin:0; } .spot table.md th, .spot table.md td { border-color:currentColor; padding:0 .4em; color:inherit; } .spot table.md b { color:inherit; } .spot math[display=block] { margin:0; }
+.spot img.fig { margin:0; max-height:100%; width:auto; }
+body:not([data-view=sheet]) #sheets, body:not([data-view=sheet]) #detail, body[data-view=sheet] [data-f] { display:none; }
+#detail { border:0; } #detail .b { padding-right:4px; }
+@media (max-width:999px) { #detail { position:fixed; z-index:6; left:0; right:0; bottom:0; max-height:45vh; overflow-y:auto; background:var(--bg); border-top:1px solid var(--line); padding:0 20px; } }
 .redo { flex:none; align-self:flex-start; width:40px; height:62px; color:var(--dim); font-size:19px; text-align:right; }
 .rx { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; padding:0 1px 2px 0; } .rx::-webkit-scrollbar { display:none; }
 .row.wide { flex-wrap:wrap; } .row.wide .q { flex:1; padding-bottom:0; } .row.wide .redo { height:50px; } .row.wide .b { order:3; flex:0 0 100%; padding-top:8px; }
@@ -67,16 +81,18 @@ svg.efig text { fill:var(--fg); font-size:13px; } svg.efig text.w { fill:var(--m
 @media (min-width:1000px) {
   html { scroll-padding-top:80px; }
   header { padding:0 32px; } #prog { margin:-2px -32px -1px; }
-  .tab, #dock { display:none; }
-  #status { margin:0; font-size:17px; color:var(--fg); }
+  .tab[data-tab=photos], #dock { display:none; } body[data-view=photos] .tab[data-tab=list] { color:var(--fg); font-weight:600; border-color:var(--fg); }
+  #status { font-size:17px; color:var(--fg); }
   main { display:grid; grid-template-columns:288px minmax(0,1fr); gap:0 44px; padding:0 32px; }
   #warn { grid-column:1/-1; }
   #photos { display:block !important; position:sticky; top:59px; height:calc(100vh - 59px); overflow-y:auto; scrollbar-width:none; border-right:1px solid var(--line); padding-right:28px; }
   #answers { display:grid !important; grid-template-columns:minmax(0,820px) 200px; justify-content:space-between; gap:0 44px; align-items:start; }
-  #nav { grid-column:2; grid-row:1/9; position:sticky; top:59px; max-height:calc(100vh - 59px); overflow-y:auto; scrollbar-width:none; }
-  #list, #asks, #askbar { grid-column:1; } #askbar { margin-bottom:60px; }
+  #nav { grid-column:2; grid-row:1/10; position:sticky; top:59px; max-height:calc(100vh - 59px); overflow-y:auto; scrollbar-width:none; }
+  body[data-view=sheet] main { grid-template-columns:minmax(0,1fr); } body[data-view=sheet] #photos { display:none !important; }
+  body[data-view=sheet] #answers { grid-template-columns:minmax(0,1200px) 320px; gap:0 32px; padding-top:16px; }
+  #sheets, #list, #asks, #askbar { grid-column:1; } #askbar { margin-bottom:60px; }
   #filters { position:static; flex-wrap:wrap; height:auto; margin:0; padding:20px 0 12px; gap:8px 16px; } #filters .r { margin:0; width:100%; text-align:left; }
-  #map button:hover .n, .row .q:hover .n { outline:2px solid var(--acc); outline-offset:1px; }
+  #map button:hover .n { outline:2px solid var(--acc); outline-offset:1px; }
   .redo:hover, #fresh:hover { color:var(--fg); }
   #deskgo { height:50px; width:100%; margin-bottom:22px; } #deskgo:disabled { border:1px solid var(--line); }
   #pics { grid-template-columns:repeat(3,1fr); gap:14px 10px; } .pic, .pic b { font-size:12px; }
@@ -95,7 +111,7 @@ svg.efig text { fill:var(--fg); font-size:13px; } svg.efig text.w { fill:var(--m
 <body>
 <div id="off" hidden>連不到電腦，重新連線中</div>
 <header>
-  <div class="bar"><button class="tab on" data-tab="photos">照片</button><button class="tab" data-tab="answers">答案</button><span id="status"></span></div>
+  <div class="bar"><button class="tab on" data-tab="photos">照片</button><button class="tab" data-tab="sheet">答案卷</button><button class="tab" data-tab="list">清單</button><span id="status"></span></div>
   <div id="prog"></div>
 </header>
 <main>
@@ -111,9 +127,11 @@ svg.efig text { fill:var(--fg); font-size:13px; } svg.efig text.w { fill:var(--m
   </section>
   <section id="answers" hidden>
     <div id="nav">
-      <div id="filters"><button data-f="all" class="on">全部</button><button data-f="todo">未抄</button><button data-f="doubt">要檢查</button><button id="redoall" class="r">重算可疑</button></div>
+      <div id="filters"><button data-f="all" class="on">全部</button><button data-f="doubt">要檢查</button><button id="redoall" class="r">重算可疑</button></div>
       <div id="map"></div>
+      <div id="detail" hidden></div>
     </div>
+    <div id="sheets"></div>
     <div id="list"></div>
     <div id="asks"></div>
     <form id="askbar"><input id="ask" placeholder="追問" aria-label="追問" enterkeyhint="send"><button>送出</button></form>

@@ -59,7 +59,7 @@ function runClaude({ system, content, model, effort, bash = false, cwd, onText =
     child.on("error", e => finish(new Error(e.code === "ENOENT" ? "找不到 claude 指令" : e.message)));
     child.on("close", code => {
       if (buf) line(buf);
-      if (!result || result.is_error) return finish(new Error(String(result?.result || err.trim() || `claude 結束碼 ${code}`).slice(0, 300)));
+      if (!result || result.is_error) return finish(new Error(/safeguards flagged/i.test(result?.result) ? "被 Claude 的安全檢查擋下" : String(result?.result || err.trim() || `claude 結束碼 ${code}`).slice(0, 300)));
       if (result.permission_denials?.length) console.warn(`工具被拒 ${result.permission_denials.length} 次：${JSON.stringify(result.permission_denials[0]).slice(0, 200)}`);
       finish(null, { text: text || result.result || "", usage: result.usage || {} });
     });

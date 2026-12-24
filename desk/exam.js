@@ -30,22 +30,60 @@ const range = qs => {
   return out.map(([a, b]) => a === b ? `${a}` : `${a}–${b}`).join("、");
 };
 
+// What Claude read off a photo is only numbers and short texts; anything else is dropped.
+const nums = (a, n) => { const v = (Array.isArray(a) ? a : []).slice(0, n).map(Number); return v.length === n && v.every(Number.isFinite) ? v.map(x => Math.min(1000, Math.max(0, x))) : null; };
+function readSpots(text, qs) {
+  const out = {};
+  for (const line of text.split("\n")) {
+    const [q, kind, ...v] = line.trim().split(/\s+/), grid = kind === "格" ? v.splice(0, 2).map(Number) : null, at = nums(v, grid ? 8 : 4);
+    if (!qs.includes(+q) || !/^[字圖格]$/.test(kind) || !at) continue;
+    const xs = at.filter((_, i) => i % 2 === 0), ys = at.filter((_, i) => i % 2), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    if (box[2] > box[0] && box[3] > box[1]) out[q] = { fig: kind !== "字", box, ...(grid?.every(n => n > 0 && n <= 40) && { grid: [...grid, ...at] }) };
+  }
+  return out;
+}
+// A plain grid needs no second look at the photo: each value of the answer's table goes to the middle
+// of its cell. Bold values are the ones to fill in; the others are printed already. null: does not match.
+function gridMarks(ans, [rows, cols, ...c]) {
+  const lines = ans.split("\n").map(l => l.trim()), is = lines.map(l => /^\|.*\|$/.test(l)), n = is.filter(Boolean).length;
+  if (!n || is.lastIndexOf(true) - is.indexOf(true) + 1 !== n) return null;       // no table, or several
+  let t = lines.filter((_, i) => is[i]).filter(l => !/^[|\s:-]*-{2,}[|\s:-]*$/.test(l)).map(l => l.slice(1, -1).split("|").map(x => x.trim()));
+  if (t.length === rows + 1) t = t.slice(1);                                       // a row and a column of labels
+  if (t.every(r => r.length === cols + 1)) t = t.map(r => r.slice(1));
+  if (t.length !== rows || t.some(r => r.length !== cols)) return null;
+  const bold = t.flat().some(x => /\*\*/.test(x)), mix = (a, b, k) => a + (b - a) * k, out = [];
+  t.forEach((r, i) => r.forEach((x, j) => {
+    if (!x || (bold && !/\*\*/.test(x))) return;
+    const u = (j + 0.5) / cols, v = (i + 0.5) / rows, at = k => Math.round(mix(mix(c[k], c[k + 2], u), mix(c[k + 6], c[k + 4], u), v) * 10) / 10;
+    out.push([at(0), at(1), x.replace(/\*\*/g, "")]);
+  }));
+  return out.length ? { st: "done", t: out, l: [], o: [] } : null;
+}
+function readMarks(text) {
+  const j = JSON.parse(text.match(/\{[\s\S]*\}/)[0]), all = k => (Array.isArray(j[k]) ? j[k] : []).slice(0, 500);
+  const out = { t: all("t").map(x => { const at = nums(x, 2); return at && [...at, String(x[2] ?? "").slice(0, 80)]; }).filter(x => x?.[2]), l: all("l").map(x => nums(x, 4)).filter(Boolean), o: all("o").map(x => nums(x, 4)).filter(Boolean) };
+  if (!out.t.length && !out.l.length && !out.o.length) throw new Error("沒有畫出東西");
+  return out;
+}
+
 const KIND = { question: "題目卷", sheet: "答案卷", both: "題目卷兼答案卷" };
 
 class Exam {
   constructor({ dir, config, opts, onChange }) {
     this.dir = dir; this.config = config; this.opts = opts; this.onChange = onChange;
     this.cwd = fs.mkdtempSync(path.join(os.tmpdir(), "exam-desk-"));
-    this.photos = []; this.rows = {}; this.asks = []; this.jobs = []; this.queue = []; this.running = 0; this.seq = 0;
+    this.photos = []; this.rows = {}; this.marks = {}; this.asks = []; this.jobs = []; this.queue = []; this.running = 0; this.seq = 0;
     this.started = 0; this.params = null; this.paramRule = ""; this.dirtyQs = new Set();
     fs.mkdirSync(dir, { recursive: true });
     try { Object.assign(this, JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"))); } catch {}
     for (const r of Object.values(this.rows)) if (r.st !== "done") Object.assign(r, { st: "err", job: 0 });
     for (const a of this.asks) if (a.st === "run") a.st = "err";
+    for (const [q, m] of Object.entries(this.marks)) if (m.st === "run") delete this.marks[q];
   }
   // Work interrupted by a restart picks up again
   resume() {
-    for (const p of this.photos) if (p.st !== "ok") this.index(p);
+    for (const p of this.photos) if (p.st !== "ok") this.index(p); else this.locate(p);
+    this.place();
     if (this.paramRule && !this.params) this.solveParams();
     if (this.started) { for (const p of this.photos) for (const { q } of p.qs) if (!this.rows[q]) this.dirtyQs.add(q); for (const [q, r] of Object.entries(this.rows)) if (r.st === "err") this.dirtyQs.add(+q); this.pump(); }
   }
@@ -55,8 +93,8 @@ class Exam {
     clearTimeout(this.saveT); this.saveT = setTimeout(() => this.save(), 400);
   }
   save() {
-    const { photos, rows, asks, started, params, paramRule, seq } = this, f = path.join(this.dir, "state.json");
-    fs.writeFileSync(f + ".tmp", JSON.stringify({ photos, rows, asks, started, params, paramRule, seq })); fs.renameSync(f + ".tmp", f);
+    const { photos, rows, marks, asks, started, params, paramRule, seq } = this, f = path.join(this.dir, "state.json");
+    fs.writeFileSync(f + ".tmp", JSON.stringify({ photos, rows, marks, asks, started, params, paramRule, seq })); fs.renameSync(f + ".tmp", f);
   }
   close() {
     this.closed = true; clearTimeout(this.saveT); clearTimeout(this.pumpT);
@@ -82,7 +120,7 @@ class Exam {
           try { return await run(j); }
           catch (e) {
             const busy = /rate.?limit|temporar|overload/i.test(e.message);       // too many at once, not a used-up plan
-            if (j.ctrl.signal.aborted || n >= (busy ? 5 : 3) || (!busy && /limit|login|authenticat|找不到|請更新/i.test(e.message))) throw e;
+            if (j.ctrl.signal.aborted || n >= (busy ? 5 : 3) || (!busy && /limit|login|authenticat|安全檢查|找不到|請更新/i.test(e.message))) throw e;
             await new Promise(r => setTimeout(r, n * (busy ? 3000 : 1500)));
           }
         }
@@ -127,7 +165,15 @@ class Exam {
   }
   // Each worker gets its own scratch folder: they all like to write a.py
   folder() { return fs.mkdtempSync(path.join(this.cwd, "w")); }
-  claude(j, o) { return runClaude({ model: this.opts.model, effort: this.opts.effort, signal: j.ctrl.signal, ...o, cwd: o.cwd || this.folder() }); }
+  async claude(j, o) {
+    const run = { model: this.opts.model, effort: this.opts.effort, signal: j.ctrl.signal, ...o, cwd: o.cwd || this.folder() };
+    try { return await runClaude(run); } catch (e) {
+      // Coding theory is sometimes mistaken for code breaking. Claude's advice is to change the model: once, then it stays unanswered.
+      if (!/安全檢查/.test(e.message) || !this.opts.model2) throw e;
+      console.log(`${j.title}：${run.model} ${e.message}，改用 ${this.opts.model2}`);
+      return runClaude({ ...run, model: this.opts.model2 });
+    }
+  }
 
   // ---------- photos ----------
   addPhoto(id, mime, buf) {
@@ -155,11 +201,52 @@ class Exam {
       // a page taken again replaces the unreadable one
       if (!p.retake) for (const o of this.photos.filter(o => o !== p && o.retake && o.type === p.type && o.page === p.page && (o.qs.length || o.page) && o.qs.every(x => p.qs.some(y => y.q === x.q)))) this.removePhoto(o.id);
       if (f.params && !this.paramRule.includes(f.params)) { this.paramRule += (this.paramRule ? "\n" : "") + f.params; this.solveParams(); }
+      p.spots = {}; this.locate(p);
       for (const { q } of p.qs) this.dirtyQs.add(q);
       // a late page may be the figure or definition an answer was missing, even with no question number on it
       if (this.started) for (const [q, r] of Object.entries(this.rows)) if (!r.param && r.st === "done" && (r.conf === "低" || /看不清/.test(r.ans))) this.dirtyQs.add(+q);
     } catch (e) { p.st = "err"; p.err = e.message; }
     this.changed(); this.pump();
+  }
+  // ---------- answers on the photo of the answer sheet ----------
+  // Runs beside the answering and never holds it up; a question that is not found stays in the list.
+  async locate(p) {
+    if (p.type === "question" || p.mime === "application/pdf") return;
+    p.spots ??= {};
+    for (let n = 0; n < 2; n++) {                                       // a second call for the ones it left out
+      const left = [...new Set(p.qs.map(x => x.q))].filter(q => !p.spots[q]);
+      if (!left.length) break;
+      try {
+        const r = await this.job("找作答位置", j => this.claude(j, { system: PROMPT.LOCATE, effort: "low", stallMs: 60000, content: [this.block(p), { type: "text", text: `要找的題號：${left.join("、")}` }] }), true);
+        Object.assign(p.spots, readSpots(r.text, left));
+      } catch { break; }
+      if (this.closed || !this.photos.includes(p)) return;
+    }
+    this.changed(); this.place();
+  }
+  // A question can be on several photos: a sheet made for answers first, then the newest one.
+  spot(q) {
+    const on = this.photos.filter(p => p.spots?.[q]), p = on.filter(p => p.type === "sheet").at(-1) || on.at(-1);
+    return p && { photo: p.id, ...p.spots[q] };
+  }
+  marked(q, r, at) { const m = this.marks[q]; return m && at && m.photo === at.photo && ER.same(m.ans, r.ans) ? m : null; }
+  // Printed figures: Claude says where on the photo each value and line of the answer goes.
+  place() {
+    if (this.closed) return;
+    for (const [q, r] of Object.entries(this.rows)) {
+      if (!["done", "check"].includes(r.st) || !r.ans || r.cmp === "相同" || /看不清/.test(r.ans)) continue;
+      const at = this.spot(q);
+      if (!at?.fig || this.marked(q, r, at)) continue;
+      const m = at.grid && gridMarks(r.ans, at.grid);
+      if (m) this.marks[q] = { photo: at.photo, ans: r.ans, ...m }; else this.mark(+q, at, r.ans);
+    }
+  }
+  async mark(q, at, ans) {
+    const m = this.marks[q] = { photo: at.photo, ans, st: "run" }, p = this.photos.find(p => p.id === at.photo);
+    try {
+      Object.assign(m, await this.job(`填圖 ${q}`, j => this.claude(j, { system: PROMPT.MARK, effort: "low", content: [this.block(p), { type: "text", text: `第 ${q} 題，圖在 ${at.box.join(" ")} 這個框裡。答案：\n${ans}` }] }).then(r => readMarks(r.text))), { st: "done" });
+    } catch { m.st = "err"; }
+    this.changed();
   }
   // Personal parameters start as soon as the rule is seen, usually before the last photo is taken.
   async solveParams() {
@@ -178,9 +265,9 @@ class Exam {
       this.params = [...ER.parseAnswers(r.text)].map(([q, a]) => ({ q, ans: a.ans, conf: a.conf }));
       if (!this.params.length) throw new Error("算不出學號參數");
       if (this.started) this.markAll();                                 // answers so far did not have these parameters
-      for (const a of this.params) this.rows[a.q] = { ans: a.ans, conf: a.conf, note: "", cmp: "", st: "done", job: 0, param: true, ok: this.rows[a.q]?.ok };
+      for (const a of this.params) this.rows[a.q] = { ans: a.ans, conf: a.conf, note: "", cmp: "", st: "done", job: 0, param: true };
     } catch (e) { if (this.paramRun !== run) return; this.paramErr = e.message; }
-    this.paramRun = null; this.changed(); this.pump();
+    this.paramRun = null; this.changed(); this.place(); this.pump();
   }
   setConfig(c) {
     const old = { ...this.config }; Object.assign(this.config, c);
@@ -196,7 +283,7 @@ class Exam {
   // ---------- answering ----------
   markAll() { for (const p of this.photos) for (const { q } of p.qs) this.dirtyQs.add(q); }
   start() { if (!this.started) { this.started = Date.now(); this.markAll(); } this.pump(); this.changed(); }
-  redo(qs) { if (!this.started) this.started = Date.now(); qs.forEach(q => this.dirtyQs.add(q)); if (this.paramErr) this.solveParams(); this.pump(); }
+  redo(qs) { if (!this.started) this.started = Date.now(); qs.forEach(q => { this.dirtyQs.add(q); delete this.marks[q]; }); if (this.paramErr) this.solveParams(); this.pump(); }
   // Photos arriving close together are answered together.
   pump() { clearTimeout(this.pumpT); if (!this.closed) this.pumpT = setTimeout(() => this.dispatch(), 300); }
   dispatch() {
@@ -227,7 +314,7 @@ class Exam {
         const old = prev.get(q), body = text.match(new RegExp(`^\\s*#{2,4}\\s*(?:第\\s*)?${q}(?!\\d)[\\s\\S]*?(?=^\\s*#{2,4}\\s|(?![\\s\\S]))`, "m"))?.[0] || "";
         const moved = check && old?.ans && !ER.same(old.ans, a.ans);
         this.rows[q] = { ans: a.ans.replace(/\n\s*對照\s*[:：][\s\S]*$/, ""), conf: moved && a.conf === "高" ? "中" : a.conf, note: (body.match(/^\s*註\s*[:：]\s*([^\n]*)/m) || [])[1] || "",
-          cmp: (body.match(/對照\s*[:：]\s*(相同|不同|沒寫)/) || [])[1] || "", st: "done", checked: check, ok: !!this.rows[q].ok && (!old?.ans || ER.same(old.ans, a.ans)) };
+          cmp: (body.match(/對照\s*[:：]\s*(相同|不同|沒寫)/) || [])[1] || "", st: "done", checked: check };
       }
     };
     try {
@@ -236,7 +323,11 @@ class Exam {
         this.changed();
         const photos = this.pick(qs), cwd = this.folder();
         return this.claude(j, { cwd, system: PROMPT.SOLVE, bash: true, effort: check ? this.opts.checkEffort : this.opts.effort,
-          content: [...this.images(photos), { type: "text", text: `${this.rest(photos, cwd)}${this.notes(cwd)}${params}請回答第 ${range(qs)} 題。${known}` }], onText: t => { if (Date.now() - shown < 200) return; shown = Date.now(); take(t, false); this.changed(); } });
+          content: [...this.images(photos), { type: "text", text: `${this.rest(photos, cwd)}${this.notes(cwd)}${params}請回答第 ${range(qs)} 題。${known}` }], onText: t => { if (Date.now() - shown < 200) return; shown = Date.now(); take(t, false); this.changed(); } }).then(r => {
+            const got = ER.parseAnswers(r.text);                        // asked again if it replied in some other form
+            if (qs.some(q => own(q) && !got.has(q))) { take(r.text, true); throw new Error("Claude 沒有照格式回答"); }
+            return r;
+          });
       });
       take(r.text, true);
     } catch (e) { this.lastErr = e.message; }
@@ -246,6 +337,7 @@ class Exam {
     }
     this.changed();
     if (!check) this.recheck(qs.filter(own));
+    this.place();
   }
   // Unsure answers get one independent second look, after every first answer is out of the queue.
   recheck(qs) {
@@ -262,7 +354,6 @@ class Exam {
     } catch (e) { a.st = "err"; a.ans = e.message; }
     this.changed();
   }
-  setCopied(q, ok) { if (this.rows[q]) { this.rows[q].ok = !!ok; this.changed(); } }
 
   // ---------- what the browser sees ----------
   view() {
@@ -284,10 +375,10 @@ class Exam {
       photoWarn,
       now: Date.now(), config: this.config, started: this.started, warn, asks: this.asks,
       photos: this.photos.map(({ id, mime, st, type, page, retake, qs, err }) => ({ id, msg: st === "err" ? err : "", pdf: mime === "application/pdf", st, type, page, retake, qs: range(new Set(qs.map(x => x.q))) })),
-      rows: Object.entries(this.rows).map(([q, r]) => ({ q: +q, ...r })).sort((a, b) => a.q - b.q),
+      rows: Object.entries(this.rows).map(([q, r]) => { const at = this.spot(q), m = this.marked(q, r, at); return { q: +q, ...r, at, marks: m && { st: m.st, t: m.t, l: m.l, o: m.o } }; }).sort((a, b) => a.q - b.q),
       jobs: this.jobs.map(j => ({ title: j.title, t0: j.t0 })),
     };
   }
 }
 
-module.exports = { Exam, makeBatches, range };
+module.exports = { Exam, makeBatches, range, readSpots, readMarks, gridMarks };
