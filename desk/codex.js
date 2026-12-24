@@ -3,9 +3,9 @@
 const { spawn } = require("node:child_process"), fs = require("node:fs"), path = require("node:path");
 const { live, kill } = require("./claude");
 
-// The user's own Codex setup can have full access and connectors (mail, GitHub). Photos are untrusted
-// input, so none of that is loaded: it can search the web, and its commands
-// may use the network and write files (the owner chose this), but not touch the home folder.
+// The user's own Codex setup can have connectors (mail, GitHub), which an exam does not need, so it is
+// not loaded. Codex can search the web, and its commands may use the network and write files (the owner
+// chose this), but not touch the home folder.
 // The prompt of the exam also takes the place of the long built-in one.
 const OFF = ["apps", "plugins", "multi_agent", "image_generation", "browser_use", "computer_use", "memories", "hooks", "tool_suggest"].flatMap(f => ["--disable", f]);
 const ALONE = ["--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "-c", "approval_policy=never",

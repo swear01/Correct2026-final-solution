@@ -10,7 +10,7 @@ const killAll = () => live.forEach(kill);
 // `claude -p` to pay-per-token billing, so none of those variables are passed on.
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => k === "CLAUDE_CONFIG_DIR" || !/^(ANTHROPIC|CLAUDE)/.test(k)));
 
-// Photos are untrusted input: Bash may use the network and write files (the owner chose this), but cannot read the
+// Only the owner uses this and takes the photos, so photos are trusted (see README). Bash may use the network and write files (the owner chose this), but cannot read the
 // home folder, so nothing private can be sent out. The allow rule is
 // needed because nobody can answer a prompt here, and compound commands would otherwise be denied;
 // with allowUnsandboxedCommands off it cannot let anything out of the sandbox.

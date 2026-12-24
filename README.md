@@ -83,6 +83,10 @@
 - 可調的環境變數：`DESK_MODEL`（預設 `opus`）、`DESK_EFFORT`（`medium`）、`DESK_WORKERS`（`12`）、`DESK_BATCH`（每個 Claude 幾題，`5`）、`DESK_CHECK=0`（關掉自動複查）、`DESK_CODEX_MODEL`（`gpt-6.3-astra`，設成空的就不用 Codex）、`DESK_CODEX_EFFORT`（`medium`）、`DESK_PORT`（`8090`）。
 - 測試：`node --test desk/test.js`
 
+## 安全模型
+
+只有我自己使用：照片都是我拍的，電腦、手機和工具也都是我的，所以照片和輸入一律視為可信。「照片裡藏惡意文字」不在防範範圍內，Claude 和 Codex 的指令能連網、寫檔是刻意的選擇。唯一來自外面的是上網查到的網頁，所以指令讀不到家目錄。
+
 ## 考試規則對照（以 1213 模擬考的規則為準）
 
 - ✅ 最後 30 分鐘可以用網路與 AI（手機、平板、筆電）。開放時間之前不要用手機拍照或連網。
