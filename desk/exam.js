@@ -5,7 +5,7 @@
 // the other photos are files in its folder, which it opens itself when it needs them.
 const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm"), os = require("node:os");
 const { runClaude } = require("./claude"), { list } = require("./notes"), { runCodex } = require("./codex");
-const PROMPT = require("./prompts");
+const PROMPT = require("./prompts"), Scan = require("./scan");
 
 const ER = vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../render.js"), "utf8") + ";ER");
 
@@ -52,13 +52,13 @@ function gridMarks(ans, [rows, cols, ...c]) {
   if (t.length === rows + 1) t = t.slice(1);                                       // a row and a column of labels
   if (t.every(r => r.length === cols + 1)) t = t.map(r => r.slice(1));
   if (t.length !== rows || t.some(r => r.length !== cols)) return null;
-  const bold = t.flat().some(x => /\*\*/.test(x)), mix = (a, b, k) => a + (b - a) * k, out = [];
+  const bold = t.flat().some(x => /\*\*/.test(x)), at = Scan.quadMap([[0, 0], [1, 0], [1, 1], [0, 1]], [0, 2, 4, 6].map(k => [c[k], c[k + 1]])), out = [];      // seen at an angle, far cells are smaller
   t.forEach((r, i) => r.forEach((x, j) => {
     if (!x || (bold && !/\*\*/.test(x))) return;
-    const u = (j + 0.5) / cols, v = (i + 0.5) / rows, at = k => Math.round(mix(mix(c[k], c[k + 2], u), mix(c[k + 6], c[k + 4], u), v) * 10) / 10;
-    out.push([at(0), at(1), x.replace(/\*\*/g, "")]);
+    const p = at((j + 0.5) / cols, (i + 0.5) / rows).map(v => Math.round(v * 10) / 10);
+    out.push([...p, x.replace(/\*\*/g, "")]);
   }));
-  return out.length ? { st: "done", t: out, l: [], o: [] } : null;
+  return out.length && out.every(p => Number.isFinite(p[0] + p[1])) ? { st: "done", t: out, l: [], o: [] } : null;
 }
 function readMarks(text) {
   const j = JSON.parse(text.match(/\{[\s\S]*\}/)[0]), all = k => (Array.isArray(j[k]) ? j[k] : []).slice(0, 500);

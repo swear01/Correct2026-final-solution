@@ -41,7 +41,7 @@ const NAME = { all: "全部", doubt: "要檢查" }, drawn = new Map();
 const unclear = r => /看不清/.test(r.ans);
 const level = r => r.st === "err" ? "err" : r.st === "wait" || r.st === "run" ? r.st : r.conf === "低" || unclear(r) ? "low" : r.conf === "中" ? "mid" : "done";
 const doubt = r => ["err", "low", "mid"].includes(level(r)) || r.cmp === "不同";
-const visible = r => view === "sheet" ? !(r.at && pages.get(r.at.photo)?.scan) : filter === "all" || doubt(r);
+const visible = r => view === "sheet" ? false : filter === "all" || doubt(r);
 const cls = r => `${level(r)} ${r.st === "check" ? "run" : ""} ${r.cmp === "不同" ? "wrong" : ""}`;
 const busy = r => ["wait", "run", "check"].includes(r.st);
 const answer = r => `<span class="q"><span class="n">${r.q}</span></span><div class="b">${r.ans ? `<div class="ans rx">${rich(r.ans)}</div>${/<svg/.test(r.ans) ? "" : ER.edgeFig(r.ans)}` : `<span class="dots">${r.st === "err" ? "沒算完" : "…"}</span>`}${r.note ? `<div class="note">${rich(r.note)}</div>` : ""}</div><button class="redo" aria-label="重算第 ${r.q} 題">↻</button>`;
@@ -76,43 +76,92 @@ function answers() {
 
 // ---------- the answer sheet: every answer where it has to be written ----------
 // Sizes are in cqw (percent of the photo's width), so a fitted answer stays fitted at any window size.
-const pages = new Map(), spots = new Map(), detail = { el: $("#detail"), key: "" }; let picked = 0;
+// A photo that cannot be used (unreadable, too few pixels, or the user says so) gives a redrawn page instead:
+// number discs, tables and drawings made from the answers, in the order of the sheet. Questions with no usable
+// place on any photo get a redrawn page of their own.
+const pages = new Map(), spots = new Map(), again = new Map(), tight = new Map(), detail = { el: $("#detail"), key: "" }; let picked = 0;
+const redrawn = p => again.get(p.id) ?? !!(p.type === "sheet" && p.retake || pages.get(p.id)?.scan?.poor);
+function pageOf(p) {
+  let el = pages.get(p.id); if (el) return el;
+  el = document.createElement("div"); el.className = "sheet"; el.innerHTML = `<div class="flow"></div><button class="swap"></button>`; el.swap = el.lastChild; pages.set(p.id, el);
+  if (!p.at) return el;                                                // the page without a photo
+  const img = new Image();
+  el.swap.onclick = e => { e.stopPropagation(); again.set(p.id, !redrawn(S.photos.find(x => x.id === p.id) || p)); sheets(); };
+  img.onload = () => { const s = Scan.page(img, p.at.paper); s.canvas.setAttribute("role", "img"); s.canvas.setAttribute("aria-label", `答案卷 ${p.page}`); el.prepend(s.canvas); el.scan = s; if (view === "sheet") sheets(); };
+  img.onerror = () => { pages.delete(p.id); el.remove(); };            // tried again at the next update
+  img.src = "photo/" + p.id;
+  return el;
+}
+const span = (scan, b) => { const p = [scan.at(b[0], b[1]), scan.at(b[2], b[1]), scan.at(b[2], b[3]), scan.at(b[0], b[3])], [xs, ys] = [0, 1].map(k => p.map(v => v[k]).sort((a, b) => a - b)); return [xs[0] + xs[1], ys[0] + ys[1], xs[2] + xs[3], ys[2] + ys[3]].map(v => Math.min(1000, Math.max(0, v / 2))); };
 function sheets() {
-  const on = new Set(S.rows.map(r => r.at?.photo)), list = S.photos.filter(p => on.has(p.id)).sort((a, b) => (+a.page || 99) - (+b.page || 99));
-  for (const [id, el] of pages) if (!on.has(id)) { el.remove(); pages.delete(id); }
-  list.forEach((p, i) => {
-    let el = pages.get(p.id);
-    if (!el) {
-      el = document.createElement("div"); el.className = "sheet"; pages.set(p.id, el);
-      const img = new Image(), paper = S.rows.find(r => r.at?.photo === p.id).at.paper;
-      img.onload = () => { const s = Scan.page(img, paper); s.canvas.setAttribute("role", "img"); s.canvas.setAttribute("aria-label", `答案卷 ${p.page}`); el.prepend(s.canvas); el.scan = s; if (view === "sheet") answers(); };
-      img.onerror = () => { pages.delete(p.id); el.remove(); };          // tried again at the next update
-      img.src = "photo/" + p.id;
-    }
-    if ($("#sheets").children[i] !== el) $("#sheets").insertBefore(el, $("#sheets").children[i] || null);
-  });
-  const keep = new Set();
+  const photo = new Map(S.photos.map(p => [p.id, p])), rest = { id: "", page: "" }, groups = new Map(), keep = new Set();
+  // between the questions of a question sheet there is no room to write: none of its short answers belongs there
+  const full = new Set(S.rows.filter(r => r.at && tight.get(r.q) === JSON.stringify(r.at) && photo.get(r.at.photo)?.type === "both").map(r => r.at.photo));
   for (const r of S.rows) {
-    const page = r.at && pages.get(r.at.photo); if (!page?.scan) continue;
-    keep.add(r.q);
-    let d = spots.get(r.q);
-    if (!d) { d = { el: document.createElement("div"), key: "" }; spots.set(r.q, d); d.el.dataset.q = r.q; d.el.tabIndex = 0; d.el.setAttribute("role", "button"); }
-    if (d.el.parentNode !== page) page.append(d.el);
-    const drawing = r.at.fig && r.marks?.st === "done", state = r.cmp === "相同" ? "same" : !r.ans ? (r.st === "err" ? "none" : "") : !r.at.fig ? "text" : drawing ? "marks" : r.marks?.st === "run" ? "" : "none";
-    const key = JSON.stringify([r.at, state, r.ans, drawing && r.marks]);
-    d.el.className = `spot ${cls(r)} ${state || "wait"} ${["more", "spill"].filter(c => d.el.classList.contains(c)).join(" ")} ${r.q === picked ? "on" : ""}`;
-    if (key === d.key) continue;
-    d.key = key; d.el.classList.remove("more", "spill"); d.el.setAttribute("aria-label", `第 ${r.q} 題`);
-    const at = page.scan.at, map = ([a, b, c, e]) => { const p = [at(a, b), at(c, b), at(c, e), at(a, e)], [xs, ys] = [0, 1].map(k => p.map(v => v[k]).sort((a, b) => a - b)); return [xs[0] + xs[1], ys[0] + ys[1], xs[2] + xs[3], ys[2] + ys[3]].map(v => v / 2).map(v => Math.min(1000, Math.max(0, v))); };
-    const box = map(r.at.box); for (const k of [0, 1]) if (!(box[k + 2] - box[k] >= 15)) { box[k] = Math.min(985, box[k] || 0); box[k + 2] = box[k] + 15; }      // never without area
-    const [x1, y1, x2, y2] = box;                    // from the photo to the straightened page
-    d.el.style.cssText = `left:${x1 / 10}%;top:${y1 / 10}%;width:${(x2 - x1) / 10}%;height:${(y2 - y1) / 10}%`;
-    d.el.innerHTML = state === "same" ? "✓" : state === "none" ? `<small>${r.ans ? "點這裡看" : "沒算完"}</small>` : state === "text" ? `<div class="w">${rich(r.ans).replace(/(<br>\s*){2,}/g, "<br>").replace(/<br>(?=<span class="katex"><math[^>]*display)/g, "")}</div>` : "";
-    if (state === "text") fitSpot(d.el); else if (state === "marks") drawMarks(d.el, box, { t: r.marks.t.map(([x, y, t]) => [...at(x, y), t]), l: r.marks.l.map(([a, b, c, e]) => [...at(a, b), ...at(c, e)]), o: r.marks.o.map(map) }, page.scan.ratio);
+    let p = r.at && photo.get(r.at.photo);
+    if (p) pageOf({ ...p, at: r.at });
+    if (!p || !pages.get(p.id).scan || tight.get(r.q) === JSON.stringify(r.at) || (full.has(p.id) && !r.at.fig)) p = rest;
+    if (!groups.has(p.id)) groups.set(p.id, { p, rows: [] });
+    groups.get(p.id).rows.push(r); keep.add(r.q);
   }
-  for (const [q, d] of spots) if (!keep.has(q)) { d.el.remove(); spots.delete(q); }
-  const r = S.rows.find(r => r.q === picked && r.at); detail.el.hidden = !r;
+  for (const [id, el] of pages) if (!groups.has(id) && (!id || !S.rows.some(r => r.at?.photo === id))) { el.remove(); pages.delete(id); } else if (!groups.has(id)) el.remove();
+  let k = 0, retry = false;                                            // S.rows is sorted, so pages come in question order
+  for (const { p, rows } of groups.values()) {
+    const el = pageOf(p), flow = p === rest || redrawn(p);
+    if ($("#sheets").children[k] !== el) $("#sheets").insertBefore(el, $("#sheets").children[k] || null);
+    k++;
+    el.classList.toggle("redrawn", flow); el.swap.hidden = p === rest; el.swap.textContent = flow ? "看照片" : "看不清楚，重畫";
+    if (flow) lines(el, rows);
+    for (const r of rows) if (spot(r, el, flow)) retry = true;
+  }
+  for (const [q, d] of spots) if (!keep.has(q)) { d.el.remove(); spots.delete(q); tight.delete(q); }
+  const r = S.rows.find(r => r.q === picked); detail.el.hidden = !r;
   if (r && row(detail, r)) fit(detail.el);
+  if (retry) sheets();
+}
+function spotOf(q) {
+  let d = spots.get(q);
+  if (!d) { d = { el: document.createElement("div"), key: "" }; spots.set(q, d); d.el.dataset.q = q; d.el.tabIndex = 0; d.el.setAttribute("role", "button"); d.el.setAttribute("aria-label", `第 ${q} 題`); }
+  return d;
+}
+// Questions side by side on the sheet stay side by side on a redrawn page
+function lines(el, rows) {
+  const box = new Map(rows.map(r => [r.q, r.at && el.scan ? span(el.scan, r.at.box) : null])), out = [[]]; let y = null;
+  const sorted = [...rows].sort((a, b) => { const p = box.get(a.q), q = box.get(b.q); return p && q ? p[1] - q[1] || p[0] - q[0] : a.q - b.q; });
+  for (const r of sorted) { const b = box.get(r.q); if (b && y !== null && b[1] - y > 22) out.push([]); if (b && (y === null || !out.at(-1).length)) y = b[1]; out.at(-1).push(r.q); }
+  for (const l of out) l.sort((a, b) => (box.get(a)?.[0] ?? a) - (box.get(b)?.[0] ?? b));
+  const flow = el.querySelector(".flow"), sig = JSON.stringify(out); if (flow.dataset.sig === sig && out.flat().every(q => flow.contains(spots.get(q)?.el))) return;
+  flow.dataset.sig = sig;
+  flow.replaceChildren(...out.map(l => { const d = document.createElement("div"); d.append(...l.map(q => spotOf(q).el)); return d; }));
+}
+// Draws one answer; true when it turns out not to fit on the photo at all
+function spot(r, page, flow) {
+  const d = spotOf(r.q); if (!flow && d.el.parentNode !== page) page.append(d.el);
+  const drawing = !flow && r.at.fig && r.marks?.st === "done";
+  let state = "text";
+  if (r.cmp === "相同") state = "same";
+  else if (!r.ans) state = r.st === "err" ? "none" : "";
+  else if (drawing) state = "marks";
+  else if (!flow && r.at.fig) state = r.marks?.st === "run" ? "" : "none";
+  const key = JSON.stringify([flow, !flow && r.at, state, r.ans, drawing && r.marks]);
+  d.el.className = `${flow ? "item" : "spot"} ${cls(r)} ${state || "wait"} ${["more", "spill"].filter(c => d.el.classList.contains(c)).join(" ")} ${r.q === picked ? "on" : ""}`;
+  if (key === d.key) return false;
+  d.key = key; d.el.classList.remove("more", "spill"); d.el.style.cssText = "";
+  const text = a => `<div class="w">${rich(a).replace(/(<br>\s*){2,}/g, "<br>").replace(/<br>(?=<span class="katex"><math[^>]*display)/g, "")}</div>`;
+  if (flow) {                                                          // a drawing says it all; without one, the text
+    const svg = r.ans.match(/```[a-z]*\s*<svg[\s\S]*?<\/svg>\s*```/i), all = !/\*\*/.test(r.ans);
+    d.el.innerHTML = `<span class="n">${r.q}</span>` + (state === "same" ? "✓" : state === "text" ? text(svg ? svg[0] : r.ans) : state === "none" ? "沒算完" : "…");
+    d.el.classList.toggle("all", all);                                 // no value is marked as printed already
+    return false;
+  }
+  const at = page.scan.at, box = span(page.scan, r.at.box);           // from the photo to the straightened page
+  for (const k of [0, 1]) if (!(box[k + 2] - box[k] >= 15)) { box[k] = Math.min(985, box[k] || 0); box[k + 2] = box[k] + 15; }      // never without area
+  const [x1, y1, x2, y2] = box;
+  d.el.style.cssText = `left:${x1 / 10}%;top:${y1 / 10}%;width:${(x2 - x1) / 10}%;height:${(y2 - y1) / 10}%`;
+  d.el.innerHTML = state === "same" ? "✓" : state === "none" ? `<small>${r.ans ? "點這裡看" : "沒算完"}</small>` : state === "text" ? text(r.ans) : "";
+  if (state === "text") fitSpot(d.el); else if (state === "marks") drawMarks(d.el, box, { t: r.marks.t.map(([x, y, t]) => [...at(x, y), t]), l: r.marks.l.map(([a, b, c, e]) => [...at(a, b), ...at(c, e)]), o: r.marks.o.map(b => span(page.scan, b)) }, page.scan.ratio);
+  if (!d.el.classList.contains("spill")) return false;
+  tight.set(r.q, JSON.stringify(r.at)); return true;
 }
 // The largest size that fits the blank space; an answer that never fits is cut with a fade and read beside the sheet.
 function fitSpot(el) {
@@ -136,7 +185,7 @@ $("#sheets").onkeydown = e => { if (e.key === "Enter" && e.target.dataset.q) pic
 
 $("#map").onclick = e => {
   const q = +e.target.closest("[data-q]")?.dataset.q; if (!q) return;
-  if (view === "sheet" && spots.has(q)) { pick(q); return spots.get(q).el.scrollIntoView({ block: "center" }); }
+  if (view === "sheet") { pick(q); return spots.get(q)?.el.scrollIntoView({ block: "center" }); }
   if (!drawn.has(q)) setFilter("all");
   $("#q" + q)?.scrollIntoView({ block: wide() ? "center" : "start" });
 };

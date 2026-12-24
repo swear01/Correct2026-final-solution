@@ -60,6 +60,15 @@ main { padding:0 20px calc(110px + env(safe-area-inset-bottom)); }
 .spot:hover, .spot.on { outline:2px solid currentColor; outline-offset:2px; } .spot:focus-visible { outline:3px solid currentColor; }
 .spot table.md { margin:0; } .spot table.md th, .spot table.md td { border-color:currentColor; padding:0 .4em; color:inherit; } .spot table.md b { color:inherit; } .spot math[display=block] { margin:0; }
 .spot img.fig { margin:0; max-height:100%; width:auto; }
+/* a redrawn page: black is printed, blue is to be written */
+.flow, .redrawn > canvas, .redrawn > .spot { display:none; } .redrawn .flow { display:block; padding:44px 36px 32px; font-size:max(16px,1.75cqw); }
+.flow > div { display:flex; flex-wrap:wrap; gap:0 2.2em; }
+.item { display:flex; gap:.5em; min-width:3.4em; max-width:100%; padding:.45em .3em; cursor:pointer; font-weight:500; line-height:1.45; } .item.mid { color:#a85200; } .item.low, .item.err { color:#d1121f; } .item.same { color:#0b8a4b; font-weight:700; }
+.item.wrong .w { background:rgba(255,226,74,.55); } .item.wait { opacity:.5; } .item.on, .item:hover { outline:2px solid currentColor; } .item:focus-visible { outline:3px solid currentColor; }
+.item .n, .item.wait .n, .item.run .n { flex:none; background:#111; color:#fff; border:0; width:30px; height:30px; font-size:14px; animation:none; }
+.item .w { min-width:0; overflow-x:auto; word-break:break-word; } .item table.md { margin:0 0 .3em; } .item table.md th, .item table.md td { border-color:#333; color:#111; min-width:2.2em; } .item table.md b, .item.all table.md td { color:#0a3fd6; font-weight:500; }
+.item table.md tr:has(th):not(:has(th:not(:empty))) { display:none; } .item img.fig { margin:0; }
+.swap { position:absolute; z-index:2; top:8px; right:12px; color:#5b6470; font-size:14px; padding:4px 0; } .swap:hover { color:#111; }
 body:not([data-view=sheet]) #sheets, body:not([data-view=sheet]) #detail, body[data-view=sheet] [data-f] { display:none; }
 #detail { border:0; } #detail .b { padding-right:4px; }
 @media (max-width:999px) { #detail { position:fixed; z-index:6; left:0; right:0; bottom:0; max-height:45vh; overflow-y:auto; background:var(--bg); border-top:1px solid var(--line); padding:0 20px; } }

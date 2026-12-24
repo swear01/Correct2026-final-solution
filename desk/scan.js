@@ -63,7 +63,7 @@ const Scan = (() => {
       }
     }
   }
-  // { canvas, at(x, y) }: the page, and where a point of the photo is on it, both in per mille
+  // { canvas, poor, at(x, y) }: the page, and where a point of the photo is on it, both in per mille
   function page(img, corners) {
     const fit = Math.min(1, 4000 / Math.max(img.naturalWidth, img.naturalHeight)), W = Math.round(img.naturalWidth * fit), H = Math.round(img.naturalHeight * fit), c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true });
     let q = corners && [0, 2, 4, 6].map(i => [corners[i] / 1000, corners[i + 1] / 1000]);
@@ -72,8 +72,9 @@ const Scan = (() => {
       const d = x.getImageData(0, 0, w, h).data; q = findPaper(Uint8Array.from({ length: w * h }, (_, i) => 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]), w, h);
       if (!good(q)) q = [[0, 0], [1, 0], [1, 1], [0, 1]];
     }
-    c.width = W; c.height = H; x.drawImage(img, 0, 0, W, H); const src = x.getImageData(0, 0, W, H).data;
     const side = (a, b) => Math.hypot((q[a][0] - q[b][0]) * W, (q[a][1] - q[b][1]) * H);
+    const poor = Math.min(side(0, 1), side(1, 2), side(2, 3), side(3, 0)) < 380;      // too few pixels to read what is printed
+    c.width = W; c.height = H; x.drawImage(img, 0, 0, W, H); const src = x.getImageData(0, 0, W, H).data;
     let ratio = (side(0, 3) + side(1, 2)) / (side(0, 1) + side(3, 2)); if (ratio > 1.2 && ratio < 1.65) ratio = Math.SQRT2;      // A4, seen at an angle
     ratio = Math.min(2.5, Math.max(0.4, ratio));                       // wrong corners must not make a giant page
     const w = 1400, h = Math.round(w * ratio), out = new ImageData(w, h), o = out.data, unit = [[0, 0], [1, 0], [1, 1], [0, 1]], back = quadMap(unit, q), to = quadMap(q, unit);
@@ -85,7 +86,7 @@ const Scan = (() => {
     whiten(o, w, h);
     for (let y = 0, i = 0; y < h; y++) for (let X = 0; X < w; X++, i += 4) if (X < 10 || y < 10 || X >= w - 10 || y >= h - 10) o[i] = o[i + 1] = o[i + 2] = 255;      // slivers of the desk
     c.width = w; c.height = h; x.putImageData(out, 0, 0);
-    return { canvas: c, ratio, at: (a, b) => to(a / 1000, b / 1000).map(v => v * 1000) };
+    return { canvas: c, ratio, poor, at: (a, b) => to(a / 1000, b / 1000).map(v => v * 1000) };
   }
   return { page, quadMap, good, findPaper, whiten };
 })();

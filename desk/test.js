@@ -107,6 +107,9 @@ test("a photographed page is found, straightened and evened out", () => {
 });
 
 test("a table is put into its printed grid", () => {
+  // photographed from the side: the middle of the sheet is nearer to the small, far end
+  const far = gridMarks("| a | b |\n|---|---|\n| 1 | 2 |", [1, 2, 0, 0, 900, 300, 900, 600, 0, 900]).t;
+  assert.ok(far[0][0] > 300 && far[1][0] > 740 && far.every(p => p[1] === 450), JSON.stringify(far));
   const at = [2, 2, 100, 100, 300, 100, 300, 200, 100, 200], put = a => gridMarks(a, at)?.t;
   assert.deepEqual(put("| | |\n|---|---|\n| 0 | −i |\n| i | 0 |"), [[150, 125, "0"], [250, 125, "−i"], [150, 175, "i"], [250, 175, "0"]]);
   assert.deepEqual(put("| 1 | **3** |\n|---|---|\n| **4** | 0 |"), [[250, 125, "3"], [150, 175, "4"]]);      // the rest is printed
