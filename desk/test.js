@@ -161,8 +161,8 @@ test("one exam, start to finish", async () => {
   const solve = calls().filter(c => !c.index && /請回答/.test(c.ask));
   assert.ok(solve.length && solve.every(c => (c.imgs === 2 || /第 5 題/.test(c.ask)) && c.ask.includes("N = 000000007") && c.ask.includes("姓名：王小明")));    // question paper and answer sheet together
   // what Claude refuses is done by Codex, without the user's own settings or an API key
-  const cx = calls().filter(c => c.codex); assert.equal(cx.length, 1);
-  assert.deepEqual([cx[0].imgs, cx[0].sandbox, cx[0].alone, cx[0].key], [1, "workspace-write", true, false]); assert.match(cx[0].ask, /第 3 題/);
+  const cx = calls().filter(c => c.codex); assert.equal(cx.length, 2);      // the first one fails and is tried again
+  assert.deepEqual([cx[1].imgs, cx[1].sandbox, cx[1].alone, cx[1].key, cx[1].web, cx[1].shell], [1, true, true, false, false, false]); assert.match(cx[1].ask, /第 3 題/);
   assert.ok(calls().filter(c => !c.codex).every(c => !c.key && c.sandbox.enabled && c.sandbox.failIfUnavailable && !c.sandbox.allowUnsandboxedCommands && !c.sandbox.network.allowedDomains.length));
   assert.equal(s.rows.find(r => r.q === 1).ans, "N = 000000007");
   assert.equal(s.rows.find(r => r.q === 3).cmp, "不同");

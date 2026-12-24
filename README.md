@@ -79,7 +79,7 @@
 - 需要 Node 和已登入的 `claude`（2.1.354 以上，太舊會拒絕執行）。用的是你自己的 Claude 訂閱額度；環境變數裡的 `ANTHROPIC_API_KEY` 不會被使用。
 - 電腦以外的裝置連進來都只有拍照頁，拿不到答案。
 - 講義只取 repo 最上層的 `.ipynb`，轉成純文字，不含圖片，也不含子資料夾裡的歷屆考題和答案。
-- 照片和答案只存在電腦的 `desk/data/`（不進 git）。Claude 和 Codex 可以上網搜尋；它們跑的程式在沙盒裡，只能寫自己的資料夾、不能連網。
+- 照片和答案只存在電腦的 `desk/data/`（不進 git）。Claude 和 Codex 可以上網搜尋；它們跑的程式在沙盒裡，只能寫自己的資料夾，不能連網，也讀不到你的家目錄。
 - 可調的環境變數：`DESK_MODEL`（預設 `opus`）、`DESK_EFFORT`（`medium`）、`DESK_WORKERS`（`12`）、`DESK_BATCH`（每個 Claude 幾題，`5`）、`DESK_CHECK=0`（關掉自動複查）、`DESK_CODEX_MODEL`（`gpt-6.3-astra`，設成空的就不用 Codex）、`DESK_CODEX_EFFORT`（`medium`）、`DESK_PORT`（`8090`）。
 - 測試：`node --test desk/test.js`
 

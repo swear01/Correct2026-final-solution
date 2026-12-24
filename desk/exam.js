@@ -79,7 +79,7 @@ class Exam {
     try { Object.assign(this, JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"))); } catch {}
     for (const r of Object.values(this.rows)) if (r.st !== "done") Object.assign(r, { st: "err", job: 0 });
     for (const a of this.asks) if (a.st === "run") a.st = "err";
-    for (const [q, m] of Object.entries(this.marks)) if (m.st === "run") delete this.marks[q];
+    for (const [q, m] of Object.entries(this.marks)) if (m.st !== "done") delete this.marks[q];
   }
   // Work interrupted by a restart picks up again
   resume() {
@@ -172,8 +172,10 @@ class Exam {
       // Coding theory is sometimes mistaken for code breaking. The same question then goes to the Codex on this computer.
       if (!/安全檢查/.test(e.message) || !this.opts.codexModel) throw e;
       console.log(`${j.title}：${e.message}，改用 Codex`);
-      try { return await runCodex({ ...run, model: this.opts.codexModel, effort: this.opts.codexEffort, stallMs: undefined }); }
-      catch (e2) { throw new Error(j.ctrl.signal.aborted ? "已停止" : `${e.message}，Codex 也沒有成功：${e2.message}`); }
+      for (let n = 1; ; n++) {
+        try { return await runCodex({ ...run, model: this.opts.codexModel, effort: this.opts.codexEffort, stallMs: undefined }); }
+        catch (e2) { if (j.ctrl.signal.aborted) throw new Error("已停止"); if (n > 1 || /usage limit|login|401|沒有 codex/i.test(e2.message)) throw new Error(`${e.message}，Codex 也沒有成功：${e2.message}`); }
+      }
     }
   }
 
@@ -187,6 +189,7 @@ class Exam {
   removePhoto(id) {
     const p = this.photos.find(x => x.id === id); if (!p) return;
     this.photos = this.photos.filter(x => x !== p); fs.rmSync(this.file(p), { force: true }); this.b64?.delete(id);
+    for (const [q, m] of Object.entries(this.marks)) if (m.photo === id) delete this.marks[q];
     this.changed(); this.pump();
   }
   reread(id) { const p = this.photos.find(x => x.id === id && x.st === "err"); if (p) this.index(p); }
@@ -240,7 +243,7 @@ class Exam {
       const at = this.spot(q);
       if (!at?.fig || this.marked(q, r, at)) continue;
       const m = at.grid && gridMarks(r.ans, at.grid);
-      if (m) this.marks[q] = { photo: at.photo, ans: r.ans, ...m }; else this.mark(+q, at, r.ans);
+      if (m) { this.marks[q] = { photo: at.photo, ans: r.ans, ...m }; this.changed(); } else this.mark(+q, at, r.ans);
     }
   }
   async mark(q, at, ans) {

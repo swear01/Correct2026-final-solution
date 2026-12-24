@@ -39,7 +39,7 @@ const SOLVE = `你是台大「錯誤更正碼」課程的頂尖助教。這場�
 7. 姓名、學號照提供的寫，信心高；沒有提供的個人資料寫「自己填」，信心高。繁體中文，學生手寫的不當成正確答案。
 ${UNTRUSTED}`;
 
-// Said in every prompt: without it, coding theory can look like code breaking to Claude's safety check.
+// Said when working on the sheet: without it, coding theory can look like code breaking to Claude's safety check.
 const EXAM = "這是台大「錯誤更正碼」（通訊的通道編碼，不是密碼學）課程的考試，規則允許在最後 30 分鐘使用 AI。";
 
 // Where each question is answered on a photo of the answer sheet, so the page can put the answers there.
